@@ -433,6 +433,8 @@ fun ScheduleTab(viewModel: MainViewModel) {
                                 val formattedDay = dayNum.toString().padStart(2, '0')
                                 val dateStr = "$currentYear-$formattedMonth-$formattedDay"
 
+                                val todayStr = viewModel.getTodayISO()
+                                val isToday = dateStr == todayStr
                                 val isSelected = selectedDate == dateStr
                                 val hasEvents = events.any { it.date == dateStr }
 
@@ -444,27 +446,46 @@ fun ScheduleTab(viewModel: MainViewModel) {
                                         .aspectRatio(1f)
                                         .padding(2.dp)
                                         .clip(RoundedCornerShape(8.dp))
+                                        .then(
+                                            if (isToday && !isSelected) {
+                                                Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp))
+                                            } else if (isToday && isSelected) {
+                                                Modifier.border(2.dp, MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(8.dp))
+                                            } else Modifier
+                                        )
                                         .background(
-                                            if (isSelected) MaterialTheme.colorScheme.primary
-                                            else if (hasEvents) MaterialTheme.colorScheme.surfaceVariant
-                                            else Color.Transparent
+                                            when {
+                                                isSelected -> MaterialTheme.colorScheme.primary
+                                                isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                                hasEvents -> MaterialTheme.colorScheme.surfaceVariant
+                                                else -> Color.Transparent
+                                            }
                                         )
                                         .clickable { selectedDate = dateStr },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        if (isToday) {
+                                            Text(
+                                                text = "TODAY",
+                                                fontSize = 7.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.primary,
+                                                letterSpacing = 0.5.sp
+                                            )
+                                        }
                                         Text(
                                             text = dayNum.toString(),
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                            color = if (isSelected) Color.White else if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                         )
                                         sd?.let {
                                             Text(
                                                 text = it.day.toString(),
                                                 fontSize = 8.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (isSelected) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.secondary
+                                                color = if (isSelected) Color.White.copy(alpha = 0.8f) else if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.secondary
                                             )
                                         }
                                     }

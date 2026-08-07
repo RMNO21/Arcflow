@@ -51,12 +51,14 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
     val streaks by viewModel.streaks.collectAsState(initial = emptyList())
     val aiState by viewModel.aiAnalysisState.collectAsState()
     val geminiApiKey by viewModel.userGeminiApiKey.collectAsState()
+    val userAiLanguage by viewModel.userAiLanguage.collectAsState()
 
     val uriHandler = LocalUriHandler.current
 
     var apiKeyInput by remember(geminiApiKey) { mutableStateOf(geminiApiKey) }
     var showApiKeySecret by remember { mutableStateOf(false) }
     var isApiKeySetupExpanded by remember(geminiApiKey) { mutableStateOf(geminiApiKey.isBlank()) }
+    var languageDropdownExpanded by remember { mutableStateOf(false) }
 
     // 30-day calculations
     val cal = Calendar.getInstance()
@@ -549,9 +551,10 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Saved locally on device",
+                                        text = "Language: $userAiLanguage",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                             }
@@ -559,11 +562,11 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
                                 onClick = { isApiKeySetupExpanded = true },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                             ) {
-                                Text("Edit Key", fontSize = 12.sp)
+                                Text("Edit Config", fontSize = 12.sp)
                             }
                         }
                     } else {
-                        // Expanded view when key is blank or when user clicks Edit Key
+                        // Expanded view when key is blank or when user clicks Edit Config
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth(),
@@ -573,7 +576,7 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
                                 Icon(Icons.Default.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Gemini API Key Setup",
+                                    text = "Gemini API & AI Language Setup",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -590,7 +593,7 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
 
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "To enable AI Insights, enter your personal Google Gemini API key below. Your key is stored strictly on your device.",
+                            text = "Enter your Google Gemini API key and select your preferred language for AI coaching insights.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -615,6 +618,57 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
                         )
 
                         Spacer(modifier = Modifier.height(10.dp))
+
+                        // AI Output Language Selector
+                        val languages = listOf(
+                            "Persian (فارسی)",
+                            "English",
+                            "German (Deutsch)",
+                            "French (Français)",
+                            "Spanish (Español)",
+                            "Arabic (العربية)",
+                            "Turkish (Türkçe)"
+                        )
+
+                        ExposedDropdownMenuBox(
+                            expanded = languageDropdownExpanded,
+                            onExpandedChange = { languageDropdownExpanded = !languageDropdownExpanded },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedTextField(
+                                value = userAiLanguage,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("AI Coaching Output Language") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = languageDropdownExpanded) },
+                                modifier = Modifier
+                                    .menuAnchor()
+                                    .fillMaxWidth()
+                            )
+
+                            ExposedDropdownMenu(
+                                expanded = languageDropdownExpanded,
+                                onDismissRequest = { languageDropdownExpanded = false }
+                            ) {
+                                languages.forEach { lang ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = lang,
+                                                fontWeight = if (lang == userAiLanguage) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (lang == userAiLanguage) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        },
+                                        onClick = {
+                                            viewModel.saveAiLanguage(lang)
+                                            languageDropdownExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),

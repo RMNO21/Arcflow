@@ -52,16 +52,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _aiAnalysisState = MutableStateFlow<AiAnalysisState>(AiAnalysisState.Idle)
     val aiAnalysisState: StateFlow<AiAnalysisState> = _aiAnalysisState.asStateFlow()
 
-    // User Custom Gemini API Key State
+    // User Custom Gemini API Key & Language State
     private val prefs = application.getSharedPreferences("copilot_prefs", android.content.Context.MODE_PRIVATE)
     private val _userGeminiApiKey = MutableStateFlow(prefs.getString("gemini_api_key", "") ?: "")
     val userGeminiApiKey: StateFlow<String> = _userGeminiApiKey.asStateFlow()
+
+    private val _userAiLanguage = MutableStateFlow(prefs.getString("ai_language", "Persian (فارسی)") ?: "Persian (فارسی)")
+    val userAiLanguage: StateFlow<String> = _userAiLanguage.asStateFlow()
 
     fun saveGeminiApiKey(key: String) {
         val trimmed = key.trim()
         prefs.edit().putString("gemini_api_key", trimmed).apply()
         _userGeminiApiKey.value = trimmed
         showToast(if (trimmed.isNotBlank()) "Gemini API Key saved!" else "Gemini API Key cleared.")
+    }
+
+    fun saveAiLanguage(lang: String) {
+        prefs.edit().putString("ai_language", lang).apply()
+        _userAiLanguage.value = lang
+        showToast("AI Output Language set to $lang")
     }
 
     init {
@@ -624,32 +633,106 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
 
-                val cal = Calendar.getInstance()
-                cal.add(Calendar.DAY_OF_YEAR, -30)
+                val cal30 = Calendar.getInstance()
+                cal30.add(Calendar.DAY_OF_YEAR, -30)
                 val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-                val fromDateStr = sdf.format(cal.time)
+                val from30DateStr = sdf.format(cal30.time)
 
+                val cal7 = Calendar.getInstance()
+                cal7.add(Calendar.DAY_OF_YEAR, -7)
+                val from7DateStr = sdf.format(cal7.time)
+
+                val goalsList = repository.getGoals(user.id).firstOrNull() ?: emptyList()
+                val habitsList = repository.getAllHabits(user.id).firstOrNull() ?: emptyList()
                 val tasksList = repository.getAllTasks(user.id).firstOrNull() ?: emptyList()
-                val completedTasks = tasksList.filter { it.status == "DONE" && (it.completedAt ?: "") >= fromDateStr }
-                val habitLogsList = repository.getHabitLogsFromDate(user.id, fromDateStr).firstOrNull() ?: emptyList()
-                val journalsList = repository.getJournalsFromDate(user.id, fromDateStr).firstOrNull() ?: emptyList()
+                val habitLogsList = repository.getHabitLogsFromDate(user.id, from30DateStr).firstOrNull() ?: emptyList()
+                val journalsList = repository.getJournalsFromDate(user.id, from30DateStr).firstOrNull() ?: emptyList()
 
-                val tasksByCategory = completedTasks.groupBy { it.category }.mapValues { it.value.size }
-                val avgEnergy = journalsList.mapNotNull { it.energy }.let { if (it.isNotEmpty()) "%.1f".format(it.average()) else "N/A" }
-                val avgMood = journalsList.mapNotNull { it.mood }.let { if (it.isNotEmpty()) "%.1f".format(it.average()) else "N/A" }
-                val avgProductivity = journalsList.mapNotNull { it.productivity }.let { if (it.isNotEmpty()) "%.1f".format(it.average()) else "N/A" }
+                // Calculate User Activity Tenure
+                val allDates = mutableListOf<String>()
+                tasksList.forEach { t ->
+                    t.createdAt?.let { if (it.length >= 10) allDates.add(it.take(10)) }
+                    t.completedAt?.let { if (it.length >= 10) allDates.add(it.take(10)) }
+                }
+                journalsList.forEach { j -> if (j.date.length >= 10) allDates.add(j.date.take(10)) }
+                habitLogsList.forEach { h -> if (h.date.length >= 10) allDates.add(h.date.take(10)) }
+
+                val earliestDateStr = allDates.minOrNull() ?: getTodayISO()
+                val earliestDate = try { sdf.parse(earliestDateStr) } catch (e: Exception) { Date() }
+                val todayDate = Date()
+                val diffDays = maxOf(1, (((todayDate.time - (earliestDate?.time ?: todayDate.time)) / (1000 * 60 * 60 * 24)) + 1).toInt())
+
+                // 7-day Breakdown
+                val last7TasksDone = tasksList.filter { it.status == "DONE" && (it.completedAt ?: "") >= from7DateStr }
+                val last7TasksPending = tasksList.filter { it.status != "DONE" }
+                val last7HabitLogs = habitLogsList.filter { it.date >= from7DateStr }
+                val last7Journals = journalsList.filter { it.date >= from7DateStr }.sortedBy { it.date }
+
+                // 30-day Macro
+                val last30TasksDone = tasksList.filter { it.status == "DONE" && (it.completedAt ?: "") >= from30DateStr }
+                val avgEnergy30 = journalsList.mapNotNull { it.energy }.let { if (it.isNotEmpty()) "%.1f".format(it.average()) else "N/A" }
+                val avgMood30 = journalsList.mapNotNull { it.mood }.let { if (it.isNotEmpty()) "%.1f".format(it.average()) else "N/A" }
+                val avgProd30 = journalsList.mapNotNull { it.productivity }.let { if (it.isNotEmpty()) "%.1f".format(it.average()) else "N/A" }
+                val avgSleep30 = journalsList.mapNotNull { it.sleepQuality }.let { if (it.isNotEmpty()) "%.1f".format(it.average()) else "N/A" }
+
+                val selectedLanguage = _userAiLanguage.value
+
+                val goalsSummary = if (goalsList.isEmpty()) "No active goals set."
+                else goalsList.joinToString("\n") { "• ${it.title} [Progress: ${it.progress}%, Type: ${it.type}, Status: ${it.status}]" }
+
+                val habitsSummary = if (habitsList.isEmpty()) "No active habits."
+                else habitsList.joinToString("\n") { "• ${it.name} [Category: ${it.category}, Target Duration: ${it.targetDuration}m]" }
+
+                val last7DoneSummary = if (last7TasksDone.isEmpty()) "None completed in the last 7 days."
+                else last7TasksDone.joinToString("\n") { "• ${it.title} [Category: ${it.category}, Priority: ${it.priority}${if (it.estimatedMinutes != null) ", Est: ${it.estimatedMinutes}m" else ""}]" }
+
+                val last7PendingSummary = if (last7TasksPending.isEmpty()) "No pending tasks."
+                else last7TasksPending.take(7).joinToString("\n") { "• ${it.title} [Category: ${it.category}, Priority: ${it.priority}]" }
+
+                val last7JournalsSummary = if (last7Journals.isEmpty()) "No journal reflections in the last 7 days."
+                else last7Journals.joinToString("\n") { j ->
+                    "• Date ${j.date}: Mood ${j.mood ?: "-"}/10, Energy ${j.energy ?: "-"}/10, Productivity ${j.productivity ?: "-"}/10, Sleep Quality ${j.sleepQuality ?: "-"}/10 | Reflections: \"${j.reflections ?: j.energyNote ?: "N/A"}\""
+                }
 
                 val prompt = """
-                    You are a cognitive co-pilot and personal productivity AI coach.
-                    Analyze this 30-day productivity & wellness summary:
-                    - Completed Tasks: ${completedTasks.size} (Categories: $tasksByCategory)
-                    - Habit Check-ins: ${habitLogsList.size}
-                    - Averages over 30 days: Energy ($avgEnergy/10), Mood ($avgMood/10), Productivity ($avgProductivity/10)
-                    
-                    Please provide a concise, high-value report with:
-                    1. 💡 **Key Observation**: 1 key pattern or win.
-                    2. 📊 **Productivity & Energy Insight**: How energy correlates with output.
-                    3. 🎯 **Actionable Strategy**: 1 specific recommendation for next week.
+                    You are a world-class cognitive co-pilot and empathetic personal productivity coach.
+                    TARGET OUTPUT LANGUAGE: $selectedLanguage. YOU MUST WRITE YOUR ENTIRE RESPONSE STRICTLY IN $selectedLanguage.
+
+                    --- USER TENURE & METHODOLOGY CONTEXT ---
+                    - Account Activity Tenure: User has been active on this system for $diffDays day(s) (First recorded log date: $earliestDateStr).
+                    ${if (diffDays <= 3) "CRITICAL COACHING NOTE: The user is BRAND NEW to this app ($diffDays day(s) old). Do NOT say 'you only entered 1 log in the last 30 days'. Warmly welcome them, celebrate their initial entries, recognize that they are setting up their system, and provide encouraging, step-by-step guidance for building their routine!" else "User is an established app user ($diffDays days active). Focus on consistency, momentum, and optimizing their routine."}
+
+                    --- ACTIVE GOALS & HABITS ---
+                    Active Goals:
+                    $goalsSummary
+
+                    Configured Habits:
+                    $habitsSummary
+
+                    --- LAST 7 DAYS DETAILED ACTIVITY ---
+                    Completed Tasks (Last 7 Days):
+                    $last7DoneSummary
+
+                    Pending Tasks (Top 7):
+                    $last7PendingSummary
+
+                    Habit Check-ins (Last 7 Days): ${last7HabitLogs.size} logs
+
+                    Journal Reflections & Biometrics (Last 7 Days):
+                    $last7JournalsSummary
+
+                    --- PAST 30 DAYS MACRO SUMMARY ---
+                    - Total Completed Tasks (30 Days): ${last30TasksDone.size}
+                    - Total Habit Check-ins (30 Days): ${habitLogsList.size}
+                    - Journal Entries Logged (30 Days): ${journalsList.size}
+                    - 30-Day Averages: Energy ($avgEnergy30/10), Mood ($avgMood30/10), Productivity ($avgProd30/10), Sleep Quality ($avgSleep30/10)
+
+                    --- COACHING RESPONSE STRUCTURE (IN $selectedLanguage) ---
+                    Please format your output cleanly in Markdown with high visual appeal and clear headings:
+                    1. 🌟 **Personalized Welcome & Mindset Overview**: Empathetic acknowledgment of where they are in their journey (mindful of their $diffDays day tenure).
+                    2. 🔍 **7-Day Deep-Dive & Biometric Patterns**: Insightful correlation between their energy, sleep, mood, and task execution over the past week.
+                    3. 📈 **Goal Alignment & Strategy**: Connecting their recent efforts to their active goals.
+                    4. 🎯 **3 Actionable Steps for Next Week**: Direct, high-impact micro-actions they can take immediately.
                 """.trimIndent()
 
                 val apiKey = _userGeminiApiKey.value.trim()
