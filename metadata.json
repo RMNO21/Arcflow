@@ -1,0 +1,6 @@
+{
+  "name": "Co-Pilot",
+  "description": "Personal productivity and habits co-pilot app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
