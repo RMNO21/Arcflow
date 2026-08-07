@@ -77,8 +77,9 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
     val activeDays = (recentLogs.map { it.date } + recentTasks.mapNotNull { it.completedAt?.take(10) }).toSet().size
     val consistencyScore = ((activeDays.toFloat() / 30f) * 100).coerceIn(0f, 100f).toInt()
 
-    // Dynamic Radar Axes based on user categories
-    val radarAxes = if (userCategories.isNotEmpty()) userCategories else listOf("Health", "Mind", "Work", "Social", "Finance")
+    // Dynamic Radar Axes based on user categories (excluding 'Other' from spider web chart)
+    val filteredCategories = userCategories.filter { !it.equals("Other", ignoreCase = true) }
+    val radarAxes = if (filteredCategories.isNotEmpty()) filteredCategories else listOf("Health", "Mind", "Work", "Social", "Finance")
     val habitMap = habits.associateBy { it.id }
 
     val axisValues = remember(recentTasks, recentLogs, habitMap, radarAxes) {

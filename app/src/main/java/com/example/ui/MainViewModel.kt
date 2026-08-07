@@ -67,9 +67,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadCategoriesFromPrefs(): List<String> {
         val saved = prefs.getString("user_categories", null)
-        if (saved.isNullOrBlank()) return defaultCategories
-        val list = saved.split("|||").map { it.trim() }.filter { it.isNotBlank() }
-        return if (list.isEmpty()) defaultCategories else list
+        val list = if (saved.isNullOrBlank()) {
+            defaultCategories.toList()
+        } else {
+            saved.split("|||").map { it.trim() }.filter { it.isNotBlank() }
+        }
+        val finalList = if (list.isEmpty()) defaultCategories.toList() else list
+        return if (finalList.none { it.equals("Other", ignoreCase = true) }) {
+            finalList + "Other"
+        } else {
+            finalList
+        }
     }
 
     private val _userCategories = MutableStateFlow(loadCategoriesFromPrefs())
@@ -89,6 +97,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeCategory(category: String) {
+        if (category.equals("Other", ignoreCase = true)) {
+            showToast("Default category \"Other\" cannot be deleted")
+            return
+        }
         val current = _userCategories.value.toMutableList()
         if (current.size <= 1) {
             showToast("At least one category is required")
@@ -102,6 +114,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun renameCategory(oldName: String, newName: String) {
+        if (oldName.equals("Other", ignoreCase = true)) {
+            showToast("Default category \"Other\" cannot be renamed")
+            return
+        }
         val trimmed = newName.trim()
         if (trimmed.isBlank()) return
         val current = _userCategories.value.toMutableList()

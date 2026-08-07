@@ -87,38 +87,14 @@ fun HabitsScreen(viewModel: MainViewModel) {
                 }
             }
 
-            // Category Chips Row
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp)
-            ) {
-                items(userCategories) { cat ->
-                    SuggestionChip(
-                        onClick = { showManageCategoriesDialog = true },
-                        label = { Text(cat, fontWeight = FontWeight.Medium) },
-                        modifier = Modifier.testTag("category_chip_$cat")
-                    )
-                }
-                item {
-                    AssistChip(
-                        onClick = { showManageCategoriesDialog = true },
-                        label = { Text("+ Edit Categories") },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.Edit,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        },
-                        modifier = Modifier.testTag("edit_categories_chip")
-                    )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Sort habits: Unchecked habits on top, checked habits at bottom for today
+            val sortedHabits = remember(habits, todayLogs) {
+                habits.sortedBy { habit ->
+                    todayLogs.any { it.habitId == habit.id }
                 }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
 
             if (habits.isEmpty()) {
                 Box(
@@ -148,7 +124,7 @@ fun HabitsScreen(viewModel: MainViewModel) {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(habits, key = { it.id }) { habit ->
+                    items(sortedHabits, key = { it.id }) { habit ->
                         val isLoggedToday = todayLogs.any { it.habitId == habit.id }
                         val habitStreak = streaks.find { it.habitId == habit.id }
 
@@ -405,33 +381,55 @@ fun ManageCategoriesDialog(
                                         Icon(Icons.Default.Close, contentDescription = "Cancel")
                                     }
                                 } else {
-                                    Text(
-                                        text = cat,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
+                                    val isDefaultOther = cat.equals("Other", ignoreCase = true)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(onClick = {
-                                        editingCategoryName = cat
-                                        editInputText = cat
-                                    }) {
-                                        Icon(
-                                            Icons.Default.Edit,
-                                            contentDescription = "Rename",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { onRemoveCategory(cat) },
-                                        enabled = userCategories.size > 1
                                     ) {
-                                        Icon(
-                                            Icons.Default.Delete,
-                                            contentDescription = "Delete",
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(18.dp)
+                                        Text(
+                                            text = cat,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium
                                         )
+                                        if (isDefaultOther) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                shape = RoundedCornerShape(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Default",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (!isDefaultOther) {
+                                        IconButton(onClick = {
+                                            editingCategoryName = cat
+                                            editInputText = cat
+                                        }) {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = "Rename",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onRemoveCategory(cat) },
+                                            enabled = userCategories.size > 1
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = "Delete",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
