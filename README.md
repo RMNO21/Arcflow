@@ -4,7 +4,7 @@
 [![Kotlin](https://img.shields.io/badge/Language-Kotlin-7F52FF.svg?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4.svg?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![Material Design 3](https://img.shields.io/badge/Design-Material%203-757575.svg?style=for-the-badge&logo=materialdesign&logoColor=white)](https://m3.material.io/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge)](LICENSE)
 
 **Co-Pilot** is an offline-first, feature-rich Android productivity co-pilot built using modern **Jetpack Compose** and **Clean Architecture**. It seamlessly combines **Task Management**, **Habit & Streak Tracking**, **Goal Progression**, and **Multi-Axis Category Analytics** with an optional **Google Gemini AI Assistant** to help you optimize every dimension of your life.
 
@@ -109,4 +109,4 @@ co-pilot/
 
 ## 📄 License
 
-This project is licensed under the **MIT License** - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the **GNU General Public License v3.0** - see the [LICENSE](LICENSE) file for details.
