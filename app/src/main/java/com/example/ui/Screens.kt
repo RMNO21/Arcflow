@@ -149,7 +149,7 @@ fun ProfileHeaderRow() {
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Local Productivity & Wellness",
+                    text = "Productivity & Wellness",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
