@@ -63,6 +63,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _userAiMode = MutableStateFlow(prefs.getString("ai_mode", "Detailed") ?: "Detailed")
     val userAiMode: StateFlow<String> = _userAiMode.asStateFlow()
 
+    val defaultCategories = listOf("Health", "Mind", "Work", "Social", "Finance", "Other")
+
+    private fun loadCategoriesFromPrefs(): List<String> {
+        val saved = prefs.getString("user_categories", null)
+        if (saved.isNullOrBlank()) return defaultCategories
+        val list = saved.split("|||").map { it.trim() }.filter { it.isNotBlank() }
+        return if (list.isEmpty()) defaultCategories else list
+    }
+
+    private val _userCategories = MutableStateFlow(loadCategoriesFromPrefs())
+    val userCategories: StateFlow<List<String>> = _userCategories.asStateFlow()
+
+    fun addCategory(category: String) {
+        val trimmed = category.trim()
+        if (trimmed.isBlank()) return
+        val current = _userCategories.value.toMutableList()
+        if (current.any { it.equals(trimmed, ignoreCase = true) }) {
+            showToast("Category \"$trimmed\" already exists")
+            return
+        }
+        current.add(trimmed)
+        saveCategories(current)
+        showToast("Category \"$trimmed\" added")
+    }
+
+    fun removeCategory(category: String) {
+        val current = _userCategories.value.toMutableList()
+        if (current.size <= 1) {
+            showToast("At least one category is required")
+            return
+        }
+        val removed = current.removeAll { it.equals(category, ignoreCase = true) }
+        if (removed) {
+            saveCategories(current)
+            showToast("Category \"$category\" removed")
+        }
+    }
+
+    fun renameCategory(oldName: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isBlank()) return
+        val current = _userCategories.value.toMutableList()
+        val index = current.indexOfFirst { it.equals(oldName, ignoreCase = true) }
+        if (index != -1) {
+            current[index] = trimmed
+            saveCategories(current)
+            showToast("Category renamed to \"$trimmed\"")
+        }
+    }
+
+    fun resetCategories() {
+        saveCategories(defaultCategories)
+        showToast("Categories reset to defaults")
+    }
+
+    private fun saveCategories(list: List<String>) {
+        val joined = list.joinToString("|||")
+        prefs.edit().putString("user_categories", joined).apply()
+        _userCategories.value = list
+    }
+
     fun saveGeminiApiKey(key: String) {
         val trimmed = key.trim()
         prefs.edit().putString("gemini_api_key", trimmed).apply()

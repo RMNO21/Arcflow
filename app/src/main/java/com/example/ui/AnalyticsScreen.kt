@@ -53,6 +53,7 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
     val geminiApiKey by viewModel.userGeminiApiKey.collectAsState()
     val userAiLanguage by viewModel.userAiLanguage.collectAsState()
     val userAiMode by viewModel.userAiMode.collectAsState()
+    val userCategories by viewModel.userCategories.collectAsState()
 
     val uriHandler = LocalUriHandler.current
 
@@ -76,11 +77,11 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
     val activeDays = (recentLogs.map { it.date } + recentTasks.mapNotNull { it.completedAt?.take(10) }).toSet().size
     val consistencyScore = ((activeDays.toFloat() / 30f) * 100).coerceIn(0f, 100f).toInt()
 
-    // 5 Radar Axes
-    val radarAxes = listOf("Health", "Mind", "Work", "Social", "Finance")
+    // Dynamic Radar Axes based on user categories
+    val radarAxes = if (userCategories.isNotEmpty()) userCategories else listOf("Health", "Mind", "Work", "Social", "Finance")
     val habitMap = habits.associateBy { it.id }
 
-    val axisValues = remember(recentTasks, recentLogs, habitMap) {
+    val axisValues = remember(recentTasks, recentLogs, habitMap, radarAxes) {
         radarAxes.map { category ->
             val taskCount = recentTasks.count { it.category.equals(category, ignoreCase = true) }
             val habitCount = recentLogs.count { log ->
@@ -427,7 +428,7 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "5-Axis Cognitive Balance Radar",
+                        text = "${radarAxes.size}-Axis Category Balance Radar",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )

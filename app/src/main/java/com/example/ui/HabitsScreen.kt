@@ -3,6 +3,7 @@ package com.example.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,19 +22,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.Habit
 
-val STANDARD_CATEGORIES = listOf("Health", "Mind", "Work", "Social", "Finance", "Other")
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HabitsScreen(viewModel: MainViewModel) {
     val habits by viewModel.habits.collectAsState(initial = emptyList())
     val habitLogs by viewModel.habitLogs.collectAsState(initial = emptyList())
     val streaks by viewModel.streaks.collectAsState(initial = emptyList())
+    val userCategories by viewModel.userCategories.collectAsState()
 
     val todayStr = viewModel.getTodayISO()
     val todayLogs = habitLogs.filter { it.date == todayStr }
 
     var showAddDialog by remember { mutableStateOf(false) }
+    var showManageCategoriesDialog by remember { mutableStateOf(false) }
     var habitToEdit by remember { mutableStateOf<Habit?>(null) }
 
     Scaffold(
@@ -54,18 +55,70 @@ fun HabitsScreen(viewModel: MainViewModel) {
                 .padding(innerPadding)
                 .padding(16.dp)
         ) {
-            Text(
-                text = "Habits & Consistency",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Tap the checkbox to check in for today",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Habits & Consistency",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Tap the checkbox to check in for today",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = { showManageCategoriesDialog = true },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("manage_categories_button")
+                ) {
+                    Icon(
+                        Icons.Default.Category,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Categories", fontSize = 12.sp)
+                }
+            }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            // Category Chips Row
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp)
+            ) {
+                items(userCategories) { cat ->
+                    SuggestionChip(
+                        onClick = { showManageCategoriesDialog = true },
+                        label = { Text(cat, fontWeight = FontWeight.Medium) },
+                        modifier = Modifier.testTag("category_chip_$cat")
+                    )
+                }
+                item {
+                    AssistChip(
+                        onClick = { showManageCategoriesDialog = true },
+                        label = { Text("+ Edit Categories") },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        },
+                        modifier = Modifier.testTag("edit_categories_chip")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             if (habits.isEmpty()) {
                 Box(
@@ -198,6 +251,7 @@ fun HabitsScreen(viewModel: MainViewModel) {
 
     if (showAddDialog) {
         AddHabitDialog(
+            categories = userCategories,
             onDismiss = { showAddDialog = false },
             onConfirm = { name, desc, category, duration ->
                 viewModel.addHabit(name, desc, category, duration)
@@ -206,9 +260,21 @@ fun HabitsScreen(viewModel: MainViewModel) {
         )
     }
 
+    if (showManageCategoriesDialog) {
+        ManageCategoriesDialog(
+            userCategories = userCategories,
+            onAddCategory = { viewModel.addCategory(it) },
+            onRemoveCategory = { viewModel.removeCategory(it) },
+            onRenameCategory = { oldName, newName -> viewModel.renameCategory(oldName, newName) },
+            onResetCategories = { viewModel.resetCategories() },
+            onDismiss = { showManageCategoriesDialog = false }
+        )
+    }
+
     habitToEdit?.let { habit ->
         EditHabitDialog(
             habit = habit,
+            categories = userCategories,
             onDismiss = { habitToEdit = null },
             onConfirm = { updated ->
                 viewModel.updateHabit(updated)
@@ -220,13 +286,181 @@ fun HabitsScreen(viewModel: MainViewModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+fun ManageCategoriesDialog(
+    userCategories: List<String>,
+    onAddCategory: (String) -> Unit,
+    onRemoveCategory: (String) -> Unit,
+    onRenameCategory: (oldName: String, newName: String) -> Unit,
+    onResetCategories: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var newCategoryText by remember { mutableStateOf("") }
+    var editingCategoryName by remember { mutableStateOf<String?>(null) }
+    var editInputText by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Manage Categories", fontWeight = FontWeight.Bold)
+                IconButton(onClick = onResetCategories) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "Reset Categories",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Add, remove, or edit custom life categories (Health, Mind, Work, etc.) for Habits & Tasks.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                // Add Category Input Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = newCategoryText,
+                        onValueChange = { newCategoryText = it },
+                        placeholder = { Text("e.g. Creative, Family") },
+                        label = { Text("New Category") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("add_category_input")
+                    )
+                    Button(
+                        onClick = {
+                            if (newCategoryText.isNotBlank()) {
+                                onAddCategory(newCategoryText.trim())
+                                newCategoryText = ""
+                            }
+                        },
+                        enabled = newCategoryText.isNotBlank(),
+                        modifier = Modifier.testTag("add_category_button")
+                    ) {
+                        Text("Add")
+                    }
+                }
+
+                HorizontalDivider()
+
+                // Current Categories List
+                Text(
+                    text = "Active Categories (${userCategories.size}):",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(userCategories, key = { it }) { cat ->
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                if (editingCategoryName == cat) {
+                                    OutlinedTextField(
+                                        value = editInputText,
+                                        onValueChange = { editInputText = it },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(onClick = {
+                                        if (editInputText.isNotBlank()) {
+                                            onRenameCategory(cat, editInputText.trim())
+                                            editingCategoryName = null
+                                        }
+                                    }) {
+                                        Icon(Icons.Default.Check, contentDescription = "Save Rename")
+                                    }
+                                    IconButton(onClick = { editingCategoryName = null }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Cancel")
+                                    }
+                                } else {
+                                    Text(
+                                        text = cat,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(onClick = {
+                                        editingCategoryName = cat
+                                        editInputText = cat
+                                    }) {
+                                        Icon(
+                                            Icons.Default.Edit,
+                                            contentDescription = "Rename",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onRemoveCategory(cat) },
+                                        enabled = userCategories.size > 1
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Delete",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("close_manage_categories")
+            ) {
+                Text("Done")
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun AddHabitDialog(
+    categories: List<String>,
     onDismiss: () -> Unit,
     onConfirm: (name: String, description: String?, category: String, duration: Int) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf("Other") }
+    var selectedCategory by remember(categories) { mutableStateOf(categories.firstOrNull() ?: "Other") }
     var durationText by remember { mutableStateOf("30") }
     var categoryExpanded by remember { mutableStateOf(false) }
 
@@ -268,7 +502,7 @@ fun AddHabitDialog(
                         expanded = categoryExpanded,
                         onDismissRequest = { categoryExpanded = false }
                     ) {
-                        STANDARD_CATEGORIES.forEach { category ->
+                        categories.forEach { category ->
                             DropdownMenuItem(
                                 text = { Text(category) },
                                 onClick = {
@@ -313,6 +547,7 @@ fun AddHabitDialog(
 @Composable
 fun EditHabitDialog(
     habit: Habit,
+    categories: List<String>,
     onDismiss: () -> Unit,
     onConfirm: (updatedHabit: Habit) -> Unit
 ) {
@@ -360,7 +595,7 @@ fun EditHabitDialog(
                         expanded = categoryExpanded,
                         onDismissRequest = { categoryExpanded = false }
                     ) {
-                        STANDARD_CATEGORIES.forEach { category ->
+                        categories.forEach { category ->
                             DropdownMenuItem(
                                 text = { Text(category) },
                                 onClick = {

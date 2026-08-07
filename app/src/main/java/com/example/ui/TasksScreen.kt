@@ -33,6 +33,7 @@ fun TasksScreen(viewModel: MainViewModel) {
     val tasks by viewModel.tasks.collectAsState(initial = emptyList())
     val goals by viewModel.goals.collectAsState(initial = emptyList())
     val taskTimers by viewModel.taskTimers.collectAsState()
+    val userCategories by viewModel.userCategories.collectAsState()
 
     var statusFilter by remember { mutableStateOf("Uncompleted") }
     var showAddTaskDialog by remember { mutableStateOf(false) }
@@ -142,6 +143,7 @@ fun TasksScreen(viewModel: MainViewModel) {
     if (showAddTaskDialog) {
         AddTaskDialog(
             activeGoals = goals.filter { it.status == "ACTIVE" },
+            categories = userCategories,
             onDismiss = { showAddTaskDialog = false },
             onConfirm = { title, desc, priority, category, goalId, dueDate, dueTime, repeatType, repeatDay, setDuration, estMinutes ->
                 viewModel.addTask(
@@ -166,6 +168,7 @@ fun TasksScreen(viewModel: MainViewModel) {
         EditTaskDialog(
             task = task,
             activeGoals = goals.filter { it.status == "ACTIVE" },
+            categories = userCategories,
             onDismiss = { taskToEdit = null },
             onConfirm = { updatedTask ->
                 viewModel.updateTask(updatedTask)
@@ -435,6 +438,7 @@ private fun calculateTimerDisplay(timerState: TaskTimerState?, task: Task, nowMs
 @Composable
 fun AddTaskDialog(
     activeGoals: List<Goal>,
+    categories: List<String>,
     onDismiss: () -> Unit,
     onConfirm: (
         title: String,
@@ -453,7 +457,7 @@ fun AddTaskDialog(
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var priority by remember { mutableStateOf("Medium") }
-    var category by remember { mutableStateOf("Other") }
+    var category by remember(categories) { mutableStateOf(categories.firstOrNull() ?: "Other") }
     var selectedGoalId by remember { mutableStateOf<Int?>(null) }
 
     // Configurable Toggles
@@ -528,7 +532,7 @@ fun AddTaskDialog(
                             expanded = categoryExpanded,
                             onDismissRequest = { categoryExpanded = false }
                         ) {
-                            STANDARD_CATEGORIES.forEach { cat ->
+                            categories.forEach { cat ->
                                 DropdownMenuItem(
                                     text = { Text(cat) },
                                     onClick = {
@@ -722,6 +726,7 @@ fun AddTaskDialog(
 fun EditTaskDialog(
     task: Task,
     activeGoals: List<Goal>,
+    categories: List<String>,
     onDismiss: () -> Unit,
     onConfirm: (updatedTask: Task) -> Unit
 ) {
@@ -799,7 +804,7 @@ fun EditTaskDialog(
                             expanded = categoryExpanded,
                             onDismissRequest = { categoryExpanded = false }
                         ) {
-                            STANDARD_CATEGORIES.forEach { cat ->
+                            categories.forEach { cat ->
                                 DropdownMenuItem(
                                     text = { Text(cat) },
                                     onClick = {
