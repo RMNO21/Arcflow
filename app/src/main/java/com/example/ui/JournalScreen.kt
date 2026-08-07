@@ -54,6 +54,8 @@ fun JournalScreen(viewModel: MainViewModel) {
     var sleepEndTime by remember(selectedDateStr, existingEntry) { mutableStateOf(existingEntry?.sleepEndTime ?: "07:00") }
 
     var reflections by remember(selectedDateStr, existingEntry) { mutableStateOf(existingEntry?.reflections ?: "") }
+    var gratitude by remember(selectedDateStr, existingEntry) { mutableStateOf(existingEntry?.gratitude ?: "") }
+    var worries by remember(selectedDateStr, existingEntry) { mutableStateOf(existingEntry?.worries ?: "") }
 
     Scaffold { innerPadding ->
         Column(
@@ -217,6 +219,48 @@ fun JournalScreen(viewModel: MainViewModel) {
                     }
                 }
 
+                // Quick Journal Prompts: Gratitude & Future Worries
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "Quick Mindset Prompts (Optional)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            OutlinedTextField(
+                                value = gratitude,
+                                onValueChange = { gratitude = it },
+                                label = { Text("What am I happy, glad, or grateful for today...") },
+                                placeholder = { Text("e.g. Good coffee, smooth meeting, supportive friend") },
+                                maxLines = 2,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("journal_gratitude_input")
+                            )
+
+                            OutlinedTextField(
+                                value = worries,
+                                onValueChange = { worries = it },
+                                label = { Text("What am I worried about regarding tomorrow/future...") },
+                                placeholder = { Text("e.g. Upcoming deadline, presentation, tight schedule") },
+                                maxLines = 2,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("journal_worries_input")
+                            )
+                        }
+                    }
+                }
+
                 // General Reflections / Notes
                 item {
                     Card(
@@ -260,7 +304,9 @@ fun JournalScreen(viewModel: MainViewModel) {
                                 sleepQuality = sleepQualitySlider?.toInt(),
                                 sleepStartTime = if (sleepQualitySlider != null) sleepStartTime else null,
                                 sleepEndTime = if (sleepQualitySlider != null) sleepEndTime else null,
-                                reflections = reflections.ifBlank { null }
+                                reflections = reflections.ifBlank { null },
+                                gratitude = gratitude.ifBlank { null },
+                                worries = worries.ifBlank { null }
                             )
                         },
                         modifier = Modifier

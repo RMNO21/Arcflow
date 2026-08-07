@@ -274,6 +274,8 @@ data class JournalEntry(
     @ColumnInfo(name = "sleep_start_time") val sleepStartTime: String? = null, // HH:MM
     @ColumnInfo(name = "sleep_end_time") val sleepEndTime: String? = null, // HH:MM
     val reflections: String? = null,
+    val gratitude: String? = null,
+    val worries: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: String
 )
 

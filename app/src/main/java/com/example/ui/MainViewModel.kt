@@ -607,7 +607,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         sleepQuality: Int?,
         sleepStartTime: String?,
         sleepEndTime: String?,
-        reflections: String?
+        reflections: String?,
+        gratitude: String? = null,
+        worries: String? = null
     ) {
         val user = currentUser.value ?: return
         viewModelScope.launch {
@@ -624,6 +626,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 sleepStartTime = sleepStartTime,
                 sleepEndTime = sleepEndTime,
                 reflections = reflections,
+                gratitude = gratitude,
+                worries = worries,
                 createdAt = getTodayISO()
             )
             repository.saveJournal(entry)
@@ -700,9 +704,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 else last7TasksPending.take(7).joinToString("\n") { "• ${it.title} [Category: ${it.category}, Priority: ${it.priority}]" }
 
                 val last7JournalsSummary = if (last7Journals.isEmpty()) "No journal reflections in the last 7 days."
-                else last7Journals.joinToString("\n") { j ->
-                    "• Date ${j.date}: Mood ${j.mood ?: "-"}/10, Energy ${j.energy ?: "-"}/10, Productivity ${j.productivity ?: "-"}/10, Sleep Quality ${j.sleepQuality ?: "-"}/10 | Reflections: \"${j.reflections ?: j.energyNote ?: "N/A"}\""
+                else last7Journals.joinToString("\n\n") { j ->
+                    val lines = mutableListOf<String>()
+                    lines.add("• Date ${j.date}: Mood ${j.mood ?: "-"}/10, Energy ${j.energy ?: "-"}/10, Productivity ${j.productivity ?: "-"}/10, Sleep ${j.sleepQuality ?: "-"}/10 (${j.sleepStartTime ?: "?"}-${j.sleepEndTime ?: "?"})")
+                    val notesList = mutableListOf<String>()
+                    if (!j.energyNote.isNullOrBlank()) notesList.add("Energy Cause: ${j.energyNote.take(120)}")
+                    if (!j.moodNote.isNullOrBlank()) notesList.add("Mood Cause: ${j.moodNote.take(120)}")
+                    if (!j.productivityNote.isNullOrBlank()) notesList.add("Prod Note: ${j.productivityNote.take(120)}")
+                    if (!j.gratitude.isNullOrBlank()) notesList.add("Grateful For: ${j.gratitude.take(120)}")
+                    if (!j.worries.isNullOrBlank()) notesList.add("Worries/Anxieties: ${j.worries.take(120)}")
+                    if (!j.reflections.isNullOrBlank()) notesList.add("Reflections: ${j.reflections.take(150)}")
+                    if (notesList.isNotEmpty()) {
+                        lines.add("  Context Notes: " + notesList.joinToString(" | "))
+                    }
+                    lines.joinToString("\n")
                 }
+
+                val olderJournals = journalsList.filter { it.date < from7DateStr }
+                val olderWorries = olderJournals.mapNotNull { it.worries }.filter { it.isNotBlank() }.take(4)
+                val olderGratitude = olderJournals.mapNotNull { it.gratitude }.filter { it.isNotBlank() }.take(4)
+                val olderNotesSummary = if (olderWorries.isNotEmpty() || olderGratitude.isNotEmpty()) {
+                    val parts = mutableListOf<String>()
+                    if (olderGratitude.isNotEmpty()) parts.add("Past Gratitude Highlights: ${olderGratitude.joinToString("; ").take(180)}")
+                    if (olderWorries.isNotEmpty()) parts.add("Past Worries/Anxieties: ${olderWorries.joinToString("; ").take(180)}")
+                    parts.joinToString(" | ")
+                } else "No additional historical notes."
 
                 val structureInstructions = if (selectedMode.equals("Compact", ignoreCase = true)) """
                     --- COACHING RESPONSE STRUCTURE (IN $selectedLanguage - COMPACT MODE) ---
@@ -751,6 +777,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     - Total Habit Check-ins (30 Days): ${habitLogsList.size}
                     - Journal Entries Logged (30 Days): ${journalsList.size}
                     - 30-Day Averages: Energy ($avgEnergy30/10), Mood ($avgMood30/10), Productivity ($avgProd30/10), Sleep Quality ($avgSleep30/10)
+                    - 30-Day Note Themes & Historical Context: $olderNotesSummary
 
                     $structureInstructions
                 """.trimIndent()
