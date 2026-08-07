@@ -57,8 +57,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _userGeminiApiKey = MutableStateFlow(prefs.getString("gemini_api_key", "") ?: "")
     val userGeminiApiKey: StateFlow<String> = _userGeminiApiKey.asStateFlow()
 
-    private val _userAiLanguage = MutableStateFlow(prefs.getString("ai_language", "Persian (فارسی)") ?: "Persian (فارسی)")
+    private val _userAiLanguage = MutableStateFlow(prefs.getString("ai_language", "English") ?: "English")
     val userAiLanguage: StateFlow<String> = _userAiLanguage.asStateFlow()
+
+    private val _userAiMode = MutableStateFlow(prefs.getString("ai_mode", "Detailed") ?: "Detailed")
+    val userAiMode: StateFlow<String> = _userAiMode.asStateFlow()
 
     fun saveGeminiApiKey(key: String) {
         val trimmed = key.trim()
@@ -71,6 +74,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putString("ai_language", lang).apply()
         _userAiLanguage.value = lang
         showToast("AI Output Language set to $lang")
+    }
+
+    fun saveAiMode(mode: String) {
+        prefs.edit().putString("ai_mode", mode).apply()
+        _userAiMode.value = mode
+        showToast("AI Output Format set to $mode")
     }
 
     init {
@@ -676,6 +685,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val avgSleep30 = journalsList.mapNotNull { it.sleepQuality }.let { if (it.isNotEmpty()) "%.1f".format(it.average()) else "N/A" }
 
                 val selectedLanguage = _userAiLanguage.value
+                val selectedMode = _userAiMode.value
 
                 val goalsSummary = if (goalsList.isEmpty()) "No active goals set."
                 else goalsList.joinToString("\n") { "• ${it.title} [Progress: ${it.progress}%, Type: ${it.type}, Status: ${it.status}]" }
@@ -693,6 +703,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 else last7Journals.joinToString("\n") { j ->
                     "• Date ${j.date}: Mood ${j.mood ?: "-"}/10, Energy ${j.energy ?: "-"}/10, Productivity ${j.productivity ?: "-"}/10, Sleep Quality ${j.sleepQuality ?: "-"}/10 | Reflections: \"${j.reflections ?: j.energyNote ?: "N/A"}\""
                 }
+
+                val structureInstructions = if (selectedMode.equals("Compact", ignoreCase = true)) """
+                    --- COACHING RESPONSE STRUCTURE (IN $selectedLanguage - COMPACT MODE) ---
+                    Please write a CONCISE, PUNCHY summary (under 120 words total). Do NOT write long paragraphs.
+                    1. ⚡ **Quick Take**: A 1-2 sentence overview of user momentum.
+                    2. 💡 **Core Insight**: 1 main observation connecting biometrics/energy with completion.
+                    3. 🎯 **Next Step**: 2 high-priority micro-actions for next week.
+                """.trimIndent() else """
+                    --- COACHING RESPONSE STRUCTURE (IN $selectedLanguage - DETAILED MODE) ---
+                    Please format your output cleanly in Markdown with high visual appeal and clear headings:
+                    1. 🌟 **Personalized Welcome & Mindset Overview**: Empathetic acknowledgment of where they are in their journey (mindful of their $diffDays day tenure).
+                    2. 🔍 **7-Day Deep-Dive & Biometric Patterns**: Insightful correlation between their energy, sleep, mood, and task execution over the past week.
+                    3. 📈 **Goal Alignment & Strategy**: Connecting their recent efforts to their active goals.
+                    4. 🎯 **3 Actionable Steps for Next Week**: Direct, high-impact micro-actions they can take immediately.
+                """.trimIndent()
 
                 val prompt = """
                     You are a world-class cognitive co-pilot and empathetic personal productivity coach.
@@ -727,12 +752,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     - Journal Entries Logged (30 Days): ${journalsList.size}
                     - 30-Day Averages: Energy ($avgEnergy30/10), Mood ($avgMood30/10), Productivity ($avgProd30/10), Sleep Quality ($avgSleep30/10)
 
-                    --- COACHING RESPONSE STRUCTURE (IN $selectedLanguage) ---
-                    Please format your output cleanly in Markdown with high visual appeal and clear headings:
-                    1. 🌟 **Personalized Welcome & Mindset Overview**: Empathetic acknowledgment of where they are in their journey (mindful of their $diffDays day tenure).
-                    2. 🔍 **7-Day Deep-Dive & Biometric Patterns**: Insightful correlation between their energy, sleep, mood, and task execution over the past week.
-                    3. 📈 **Goal Alignment & Strategy**: Connecting their recent efforts to their active goals.
-                    4. 🎯 **3 Actionable Steps for Next Week**: Direct, high-impact micro-actions they can take immediately.
+                    $structureInstructions
                 """.trimIndent()
 
                 val apiKey = _userGeminiApiKey.value.trim()

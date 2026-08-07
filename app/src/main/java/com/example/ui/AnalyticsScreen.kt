@@ -52,6 +52,7 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
     val aiState by viewModel.aiAnalysisState.collectAsState()
     val geminiApiKey by viewModel.userGeminiApiKey.collectAsState()
     val userAiLanguage by viewModel.userAiLanguage.collectAsState()
+    val userAiMode by viewModel.userAiMode.collectAsState()
 
     val uriHandler = LocalUriHandler.current
 
@@ -551,7 +552,7 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Language: $userAiLanguage",
+                                        text = "Language: $userAiLanguage • Format: $userAiMode",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.SemiBold
@@ -593,7 +594,7 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
 
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Enter your Google Gemini API key and select your preferred language for AI coaching insights.",
+                            text = "Enter your Google Gemini API key, select language, and choose response format (Detailed or Compact).",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -621,8 +622,8 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
 
                         // AI Output Language Selector
                         val languages = listOf(
-                            "Persian (فارسی)",
                             "English",
+                            "Persian (فارسی)",
                             "German (Deutsch)",
                             "French (Français)",
                             "Spanish (Español)",
@@ -666,6 +667,33 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
                                     )
                                 }
                             }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // AI Output Format Mode (Detailed vs Compact)
+                        Text(
+                            text = "AI Response Detail Mode:",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            FilterChip(
+                                selected = userAiMode == "Detailed",
+                                onClick = { viewModel.saveAiMode("Detailed") },
+                                label = { Text("Detailed (Comprehensive)") },
+                                modifier = Modifier.testTag("ai_mode_detailed_chip")
+                            )
+                            FilterChip(
+                                selected = userAiMode == "Compact",
+                                onClick = { viewModel.saveAiMode("Compact") },
+                                label = { Text("Compact (Summarized)") },
+                                modifier = Modifier.testTag("ai_mode_compact_chip")
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))

@@ -34,6 +34,7 @@ fun HabitsScreen(viewModel: MainViewModel) {
     val todayLogs = habitLogs.filter { it.date == todayStr }
 
     var showAddDialog by remember { mutableStateOf(false) }
+    var habitToEdit by remember { mutableStateOf<Habit?>(null) }
 
     Scaffold(
         floatingActionButton = {
@@ -171,12 +172,21 @@ fun HabitsScreen(viewModel: MainViewModel) {
                                     }
                                 }
 
-                                IconButton(onClick = { viewModel.deleteHabit(habit.id) }) {
-                                    Icon(
-                                        imageVector = Icons.Default.DeleteOutline,
-                                        contentDescription = "Archive Habit",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                Row {
+                                    IconButton(onClick = { habitToEdit = habit }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit Habit",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    IconButton(onClick = { viewModel.deleteHabit(habit.id) }) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteOutline,
+                                            contentDescription = "Archive Habit",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -192,6 +202,17 @@ fun HabitsScreen(viewModel: MainViewModel) {
             onConfirm = { name, desc, category, duration ->
                 viewModel.addHabit(name, desc, category, duration)
                 showAddDialog = false
+            }
+        )
+    }
+
+    habitToEdit?.let { habit ->
+        EditHabitDialog(
+            habit = habit,
+            onDismiss = { habitToEdit = null },
+            onConfirm = { updated ->
+                viewModel.updateHabit(updated)
+                habitToEdit = null
             }
         )
     }
@@ -278,6 +299,105 @@ fun AddHabitDialog(
                 modifier = Modifier.testTag("confirm_add_habit_button")
             ) {
                 Text("Create Habit")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditHabitDialog(
+    habit: Habit,
+    onDismiss: () -> Unit,
+    onConfirm: (updatedHabit: Habit) -> Unit
+) {
+    var name by remember { mutableStateOf(habit.name) }
+    var description by remember { mutableStateOf(habit.description ?: "") }
+    var selectedCategory by remember { mutableStateOf(habit.category) }
+    var durationText by remember { mutableStateOf(habit.targetDuration.toString()) }
+    var categoryExpanded by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Habit") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Habit Name") },
+                    modifier = Modifier.fillMaxWidth().testTag("edit_habit_name_input")
+                )
+
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Description") },
+                    modifier = Modifier.fillMaxWidth().testTag("edit_habit_desc_input")
+                )
+
+                ExposedDropdownMenuBox(
+                    expanded = categoryExpanded,
+                    onExpandedChange = { categoryExpanded = !categoryExpanded }
+                ) {
+                    OutlinedTextField(
+                        value = selectedCategory,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Category") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
+                        modifier = Modifier
+                            .menuAnchor()
+                            .fillMaxWidth()
+                            .testTag("edit_habit_category_dropdown")
+                    )
+                    ExposedDropdownMenu(
+                        expanded = categoryExpanded,
+                        onDismissRequest = { categoryExpanded = false }
+                    ) {
+                        STANDARD_CATEGORIES.forEach { category ->
+                            DropdownMenuItem(
+                                text = { Text(category) },
+                                onClick = {
+                                    selectedCategory = category
+                                    categoryExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = durationText,
+                    onValueChange = { durationText = it },
+                    label = { Text("Target Duration (Minutes)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth().testTag("edit_habit_duration_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val duration = durationText.toIntOrNull() ?: 30
+                    val updated = habit.copy(
+                        name = name.trim(),
+                        description = description.ifBlank { null },
+                        category = selectedCategory,
+                        targetDuration = duration,
+                        baselineDuration = maxOf(5, duration / 3)
+                    )
+                    onConfirm(updated)
+                },
+                enabled = name.isNotBlank(),
+                modifier = Modifier.testTag("confirm_edit_habit_button")
+            ) {
+                Text("Save Changes")
             }
         },
         dismissButton = {

@@ -36,6 +36,7 @@ fun TasksScreen(viewModel: MainViewModel) {
 
     var statusFilter by remember { mutableStateOf("Uncompleted") }
     var showAddTaskDialog by remember { mutableStateOf(false) }
+    var taskToEdit by remember { mutableStateOf<Task?>(null) }
 
     val filteredTasks = tasks.filter { task ->
         when (statusFilter) {
@@ -125,6 +126,7 @@ fun TasksScreen(viewModel: MainViewModel) {
                             onPause = { viewModel.pauseTaskTimer(task.id) },
                             onComplete = { viewModel.completeTaskWithTimer(task.id) },
                             onCancel = { viewModel.cancelTaskTimer(task.id) },
+                            onEdit = { taskToEdit = task },
                             onDelete = { viewModel.deleteTask(task.id) },
                             onStatusToggle = {
                                 val nextStatus = if (task.status == "DONE") "TODO" else "DONE"
@@ -159,6 +161,18 @@ fun TasksScreen(viewModel: MainViewModel) {
             }
         )
     }
+
+    taskToEdit?.let { task ->
+        EditTaskDialog(
+            task = task,
+            activeGoals = goals.filter { it.status == "ACTIVE" },
+            onDismiss = { taskToEdit = null },
+            onConfirm = { updatedTask ->
+                viewModel.updateTask(updatedTask)
+                taskToEdit = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -170,6 +184,7 @@ fun TaskCardItem(
     onPause: () -> Unit,
     onComplete: () -> Unit,
     onCancel: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     onStatusToggle: () -> Unit
 ) {
@@ -249,8 +264,13 @@ fun TaskCardItem(
                     }
                 }
 
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Task", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row {
+                    IconButton(onClick = onEdit, modifier = Modifier.testTag("task_edit_button_${task.id}")) {
+                        Icon(Icons.Default.Edit, contentDescription = "Edit Task", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.testTag("task_delete_button_${task.id}")) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Task", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
 
@@ -469,16 +489,8 @@ fun AddTaskDialog(
                 item {
                     OutlinedTextField(
                         value = description,
-                        onValueChange = { input ->
-                            val lines = input.split("\n")
-                            val formatted = lines.mapIndexed { idx, line ->
-                                if (line.isNotBlank() && !line.trimStart().startsWith("•")) {
-                                    "• $line"
-                                } else line
-                            }.joinToString("\n")
-                            description = formatted
-                        },
-                        label = { Text("Description (Multi-line / Bulleted)") },
+                        onValueChange = { description = it },
+                        label = { Text("Description") },
                         maxLines = 5,
                         modifier = Modifier.fillMaxWidth().testTag("add_task_desc_input")
                     )
@@ -695,6 +707,273 @@ fun AddTaskDialog(
                 modifier = Modifier.testTag("confirm_add_task_button")
             ) {
                 Text("Create Task")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditTaskDialog(
+    task: Task,
+    activeGoals: List<Goal>,
+    onDismiss: () -> Unit,
+    onConfirm: (updatedTask: Task) -> Unit
+) {
+    var title by remember { mutableStateOf(task.title) }
+    var description by remember { mutableStateOf(task.description ?: "") }
+    var priority by remember { mutableStateOf(task.priority.lowercase().replaceFirstChar { it.uppercase() }) }
+    var category by remember { mutableStateOf(task.category) }
+    var selectedGoalId by remember { mutableStateOf(task.goalId) }
+
+    var deadlineEnabled by remember { mutableStateOf(!task.dueDate.isNullOrBlank()) }
+    var dueDateText by remember { mutableStateOf(task.dueDate ?: "") }
+    var dueTimeText by remember { mutableStateOf(task.dueTime ?: "17:00") }
+
+    var repeatEnabled by remember { mutableStateOf(task.repeatType != null) }
+    var repeatType by remember { mutableStateOf(task.repeatType ?: "Daily") }
+    var repeatDay by remember { mutableStateOf(task.repeatDayOfWeek ?: "Monday") }
+
+    var setDurationEnabled by remember { mutableStateOf(task.setDurationEnabled) }
+    var estimatedMinutesText by remember { mutableStateOf((task.estimatedMinutes ?: 30).toString()) }
+
+    var categoryExpanded by remember { mutableStateOf(false) }
+    var goalExpanded by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Task") },
+        text = {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("Task Title") },
+                        modifier = Modifier.fillMaxWidth().testTag("edit_task_title_input")
+                    )
+                }
+
+                item {
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = { Text("Description") },
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth().testTag("edit_task_desc_input")
+                    )
+                }
+
+                item {
+                    Text("Priority Level:", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Low", "Medium", "High", "Urgent").forEach { p ->
+                            FilterChip(
+                                selected = priority.equals(p, ignoreCase = true),
+                                onClick = { priority = p },
+                                label = { Text(p, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    ExposedDropdownMenuBox(
+                        expanded = categoryExpanded,
+                        onExpandedChange = { categoryExpanded = !categoryExpanded }
+                    ) {
+                        OutlinedTextField(
+                            value = category,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Category") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = categoryExpanded,
+                            onDismissRequest = { categoryExpanded = false }
+                        ) {
+                            STANDARD_CATEGORIES.forEach { cat ->
+                                DropdownMenuItem(
+                                    text = { Text(cat) },
+                                    onClick = {
+                                        category = cat
+                                        categoryExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    ExposedDropdownMenuBox(
+                        expanded = goalExpanded,
+                        onExpandedChange = { goalExpanded = !goalExpanded }
+                    ) {
+                        val selectedGoalName = activeGoals.find { it.id == selectedGoalId }?.title ?: "None"
+                        OutlinedTextField(
+                            value = selectedGoalName,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Assign to Goal") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = goalExpanded) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = goalExpanded,
+                            onDismissRequest = { goalExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("None") },
+                                onClick = {
+                                    selectedGoalId = null
+                                    goalExpanded = false
+                                }
+                            )
+                            activeGoals.forEach { g ->
+                                DropdownMenuItem(
+                                    text = { Text(g.title) },
+                                    onClick = {
+                                        selectedGoalId = g.id
+                                        goalExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Card(shape = RoundedCornerShape(8.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Set Deadline", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = deadlineEnabled, onCheckedChange = { deadlineEnabled = it })
+                            }
+                            if (deadlineEnabled) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = dueDateText,
+                                        onValueChange = { dueDateText = it },
+                                        label = { Text("Date (YYYY-MM-DD)") },
+                                        placeholder = { Text("2026-08-10") },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedTextField(
+                                        value = dueTimeText,
+                                        onValueChange = { dueTimeText = it },
+                                        label = { Text("Time (HH:MM)") },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Card(shape = RoundedCornerShape(8.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Repeat Task", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = repeatEnabled, onCheckedChange = { repeatEnabled = it })
+                            }
+                            if (repeatEnabled) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("Daily", "Weekly").forEach { rt ->
+                                        FilterChip(
+                                            selected = repeatType == rt,
+                                            onClick = { repeatType = rt },
+                                            label = { Text(rt, fontSize = 12.sp) }
+                                        )
+                                    }
+                                }
+
+                                if (repeatType == "Weekly") {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text("Day of Week:", style = MaterialTheme.typography.labelSmall)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        val days = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+                                        items(days) { day ->
+                                            FilterChip(
+                                                selected = repeatDay == day,
+                                                onClick = { repeatDay = day },
+                                                label = { Text(day.take(3), fontSize = 11.sp) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Card(shape = RoundedCornerShape(8.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Set Expected Duration", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = setDurationEnabled, onCheckedChange = { setDurationEnabled = it })
+                            }
+                            if (setDurationEnabled) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                OutlinedTextField(
+                                    value = estimatedMinutesText,
+                                    onValueChange = { estimatedMinutesText = it },
+                                    label = { Text("Duration (Minutes)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val updated = task.copy(
+                        title = title.trim(),
+                        description = description.ifBlank { null },
+                        priority = priority.uppercase(),
+                        category = category,
+                        goalId = selectedGoalId,
+                        dueDate = if (deadlineEnabled) dueDateText.ifBlank { null } else null,
+                        dueTime = if (deadlineEnabled) dueTimeText.ifBlank { null } else null,
+                        repeatType = if (repeatEnabled) repeatType else null,
+                        repeatDayOfWeek = if (repeatEnabled && repeatType == "Weekly") repeatDay else null,
+                        setDurationEnabled = setDurationEnabled,
+                        estimatedMinutes = if (setDurationEnabled) estimatedMinutesText.toIntOrNull() else null
+                    )
+                    onConfirm(updated)
+                },
+                enabled = title.isNotBlank(),
+                modifier = Modifier.testTag("confirm_edit_task_button")
+            ) {
+                Text("Save Changes")
             }
         },
         dismissButton = {
