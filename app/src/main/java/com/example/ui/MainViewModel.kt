@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlin.math.roundToInt
 
 enum class AppTab {
     OVERVIEW, HABITS, TASKS, GOALS, SCHEDULE, JOURNAL, ANALYTICS
@@ -97,8 +98,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeCategory(category: String) {
-        if (category.equals("Other", ignoreCase = true)) {
-            showToast("Default category \"Other\" cannot be deleted")
+        if (category.equals("Other", ignoreCase = true) || category.equals("Others", ignoreCase = true)) {
+            showToast("Default category cannot be deleted")
             return
         }
         val current = _userCategories.value.toMutableList()
@@ -496,8 +497,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         title: String,
         description: String?,
         priority: String = "MEDIUM",
-        category: String = "OTHER",
+        category: String = "Others",
         goalId: Int? = null,
+        habitId: Int? = null,
         dueDate: String? = null,
         dueTime: String? = null,
         repeatType: String? = null,
@@ -523,7 +525,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 setDurationEnabled = setDurationEnabled,
                 estimatedMinutes = estimatedMinutes,
                 goalId = goalId,
-                category = if (category.isBlank()) "OTHER" else category,
+                habitId = habitId,
+                category = if (category.isBlank()) "Others" else category,
                 createdAt = getTodayISO(),
                 completedAt = null
             )
@@ -533,9 +536,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateTaskStatus(task: Task, newStatus: String) {
+        val user = currentUser.value ?: return
         viewModelScope.launch {
             val completedAt = if (newStatus == "DONE") getTodayISO() else null
             repository.updateTask(task.copy(status = newStatus, completedAt = completedAt))
+            
+            // Auto check off linked habit when checking off an assigned task
+            if (newStatus == "DONE" && task.habitId != null) {
+                val habit = repository.getHabitById(task.habitId)
+                if (habit != null) {
+                    val today = getTodayISO()
+                    val existingLog = repository.getHabitLog(user.id, habit.id, today)
+                    if (existingLog == null) {
+                        val habitDuration = task.estimatedMinutes ?: habit.targetDuration
+                        val newLog = HabitLog(
+                            userId = user.id,
+                            habitId = habit.id,
+                            date = today,
+                            duration = habitDuration,
+                            status = "FULL",
+                            notes = "Auto-checked via task: ${task.title}",
+                            createdAt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+                        )
+                        repository.insertHabitLog(newLog)
+                        showToast("Task completed & linked Habit '${habit.name}' checked!")
+                        return@launch
+                    }
+                }
+            }
             showToast("Task marked as $newStatus")
         }
     }
@@ -591,6 +619,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun completeTaskWithTimer(taskId: Int) {
+        val user = currentUser.value ?: return
         val currentMap = _taskTimers.value.toMutableMap()
         val timer = currentMap[taskId]
         var totalSecs = timer?.accumulatedSeconds ?: 0L
@@ -611,6 +640,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     completedAt = getTodayISO()
                 )
                 repository.updateTask(updated)
+
+                if (task.habitId != null) {
+                    val habit = repository.getHabitById(task.habitId)
+                    if (habit != null) {
+                        val today = getTodayISO()
+                        val existingLog = repository.getHabitLog(user.id, habit.id, today)
+                        if (existingLog == null) {
+                            val habitDuration = task.estimatedMinutes ?: actualMins
+                            val newLog = HabitLog(
+                                userId = user.id,
+                                habitId = habit.id,
+                                date = today,
+                                duration = habitDuration,
+                                status = "FULL",
+                                notes = "Auto-checked via timer task: ${task.title}",
+                                createdAt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+                            )
+                            repository.insertHabitLog(newLog)
+                            showToast("Task completed & linked Habit '${habit.name}' checked!")
+                            return@launch
+                        }
+                    }
+                }
                 showToast("Task completed (${actualMins}m logged)")
             }
         }
@@ -760,10 +812,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 // 30-day Macro
                 val last30TasksDone = tasksList.filter { it.status == "DONE" && (it.completedAt ?: "") >= from30DateStr }
-                val avgEnergy30 = journalsList.mapNotNull { it.energy }.let { if (it.isNotEmpty()) "%.1f".format(it.average()) else "N/A" }
-                val avgMood30 = journalsList.mapNotNull { it.mood }.let { if (it.isNotEmpty()) "%.1f".format(it.average()) else "N/A" }
-                val avgProd30 = journalsList.mapNotNull { it.productivity }.let { if (it.isNotEmpty()) "%.1f".format(it.average()) else "N/A" }
-                val avgSleep30 = journalsList.mapNotNull { it.sleepQuality }.let { if (it.isNotEmpty()) "%.1f".format(it.average()) else "N/A" }
+                val avgEnergy30 = journalsList.mapNotNull { it.energy }.let { if (it.isNotEmpty()) it.average().roundToInt().toString() else "N/A" }
+                val avgMood30 = journalsList.mapNotNull { it.mood }.let { if (it.isNotEmpty()) it.average().roundToInt().toString() else "N/A" }
+                val avgProd30 = journalsList.mapNotNull { it.productivity }.let { if (it.isNotEmpty()) it.average().roundToInt().toString() else "N/A" }
+                val avgSleep30 = journalsList.mapNotNull { it.sleepQuality }.let { if (it.isNotEmpty()) it.average().roundToInt().toString() else "N/A" }
 
                 val selectedLanguage = _userAiLanguage.value
                 val selectedMode = _userAiMode.value

@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.*
@@ -73,28 +74,50 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
     val recentLogs = habitLogs.filter { it.date >= fromDate }
     val recentJournals = journals.filter { it.date >= fromDate }.sortedBy { it.date }
 
-    // Consistency score calculation (% of last 30 days with activity)
+    // Consistency score calculation (% of days active since user started, up to 30 days)
+    val allActivityDates = (habitLogs.map { it.date } +
+            tasks.mapNotNull { it.createdAt?.take(10) } +
+            tasks.mapNotNull { it.completedAt?.take(10) } +
+            journals.map { it.date }).filter { it.isNotBlank() }
+
+    val earliestDateStr = allActivityDates.minOrNull() ?: viewModel.getTodayISO()
+    val evaluatedDays = try {
+        val parsed = sdf.parse(earliestDateStr)
+        if (parsed != null) {
+            val diffMs = Date().time - parsed.time
+            val diffDays = (diffMs / (1000 * 60 * 60 * 24)).toInt() + 1
+            diffDays.coerceIn(1, 30)
+        } else {
+            30
+        }
+    } catch (e: Exception) {
+        30
+    }
+
     val activeDays = (recentLogs.map { it.date } + recentTasks.mapNotNull { it.completedAt?.take(10) }).toSet().size
-    val consistencyScore = ((activeDays.toFloat() / 30f) * 100).coerceIn(0f, 100f).toInt()
+    val consistencyScore = ((activeDays.toFloat() / evaluatedDays.toFloat()) * 100).coerceIn(0f, 100f).roundToInt()
 
-    // Dynamic Radar Axes based on user categories (excluding 'Other' from spider web chart)
-    val filteredCategories = userCategories.filter { !it.equals("Other", ignoreCase = true) }
+    // Dynamic Radar Axes based on user categories (excluding 'Other' and 'Others' from spider web chart)
+    val filteredCategories = userCategories.filter {
+        !it.equals("Other", ignoreCase = true) && !it.equals("Others", ignoreCase = true)
+    }
     val radarAxes = if (filteredCategories.isNotEmpty()) filteredCategories else listOf("Health", "Mind", "Work", "Social", "Finance")
-    val habitMap = habits.associateBy { it.id }
 
-    val axisValues = remember(recentTasks, recentLogs, habitMap, radarAxes) {
+    val categoryPointsMap = remember(recentTasks, recentLogs, habits) {
+        calculateCategoryPoints(habits = habits, habitLogs = recentLogs, completedTasks = recentTasks)
+    }
+
+    val axisValues = remember(radarAxes, categoryPointsMap) {
         radarAxes.map { category ->
-            val taskCount = recentTasks.count { it.category.equals(category, ignoreCase = true) }
-            val habitCount = recentLogs.count { log ->
-                val h = habitMap[log.habitId]
-                h?.category?.equals(category, ignoreCase = true) == true
-            }
-            taskCount + habitCount
+            categoryPointsMap.entries
+                .filter { it.key.equals(category, ignoreCase = true) }
+                .sumOf { it.value }
+                .toFloat()
         }
     }
 
-    val maxVal = maxOf(1, axisValues.maxOrNull() ?: 1)
-    val normalizedScores = axisValues.map { (it.toFloat() / maxVal.toFloat()).coerceIn(0.1f, 1f) }
+    val maxVal = maxOf(1.0f, axisValues.maxOrNull() ?: 1.0f)
+    val normalizedScores = axisValues.map { (it / maxVal).coerceIn(0.1f, 1f) }
 
     LazyColumn(
         modifier = Modifier
@@ -183,8 +206,8 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
 
         // --- Second Row KPIs ---
         item {
-            val avgMood = journals.mapNotNull { it.mood }.let { if (it.isNotEmpty()) "%.1f".format(it.average()) else "N/A" }
-            val avgEnergy = journals.mapNotNull { it.energy }.let { if (it.isNotEmpty()) "%.1f".format(it.average()) else "N/A" }
+            val avgMood = journals.mapNotNull { it.mood }.let { if (it.isNotEmpty()) it.average().roundToInt().toString() else "N/A" }
+            val avgEnergy = journals.mapNotNull { it.energy }.let { if (it.isNotEmpty()) it.average().roundToInt().toString() else "N/A" }
             val topStreak = streaks.maxOfOrNull { it.currentStreak } ?: 0
 
             Row(
@@ -515,7 +538,7 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "${axisValues[i]} pts",
+                                        text = "${axisValues[i].roundToInt()} pts",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         fontSize = 10.sp
@@ -858,4 +881,50 @@ fun AnalyticsScreen(viewModel: MainViewModel) {
             }
         }
     }
+}
+
+fun calculateCategoryPoints(
+    habits: List<Habit>,
+    habitLogs: List<HabitLog>,
+    completedTasks: List<Task>
+): Map<String, Double> {
+    val categoryPoints = mutableMapOf<String, Double>()
+    val habitMap = habits.associateBy { it.id }
+
+    val processedHabitIds = mutableSetOf<Int>()
+
+    // 1. Process Completed Tasks
+    for (task in completedTasks) {
+        val durationMins = task.estimatedMinutes ?: task.actualMinutes ?: 0
+        val timePoints = (durationMins / 30.0) * 0.5
+
+        if (task.habitId != null && habitMap.containsKey(task.habitId)) {
+            val linkedHabit = habitMap[task.habitId]!!
+            val habitDuration = if (durationMins > 0) durationMins else linkedHabit.targetDuration
+            val totalPoints = 1.0 + (habitDuration / 30.0) * 0.5
+            val category = linkedHabit.category.ifBlank { task.category }
+            
+            categoryPoints[category] = (categoryPoints[category] ?: 0.0) + totalPoints
+            processedHabitIds.add(linkedHabit.id)
+        } else {
+            val totalPoints = 0.5 + timePoints
+            val category = task.category.ifBlank { "Others" }
+            categoryPoints[category] = (categoryPoints[category] ?: 0.0) + totalPoints
+        }
+    }
+
+    // 2. Process Standalone Habit Logs
+    for (log in habitLogs) {
+        val habit = habitMap[log.habitId] ?: continue
+        if (processedHabitIds.contains(habit.id)) {
+            continue
+        }
+        val durationMins = if (log.duration > 0) log.duration else habit.targetDuration
+        val timePoints = (durationMins / 30.0) * 0.5
+        val totalPoints = 1.0 + timePoints
+        val category = habit.category.ifBlank { "Others" }
+        categoryPoints[category] = (categoryPoints[category] ?: 0.0) + totalPoints
+    }
+
+    return categoryPoints
 }

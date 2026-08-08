@@ -1,12 +1,11 @@
 package com.example.ui
 
 import androidx.compose.animation.*
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -16,21 +15,23 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.Goal
+import com.example.data.Habit
 import com.example.data.Task
-import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TasksScreen(viewModel: MainViewModel) {
     val tasks by viewModel.tasks.collectAsState(initial = emptyList())
+    val habits by viewModel.habits.collectAsState(initial = emptyList())
     val goals by viewModel.goals.collectAsState(initial = emptyList())
     val taskTimers by viewModel.taskTimers.collectAsState()
     val userCategories by viewModel.userCategories.collectAsState()
@@ -113,15 +114,17 @@ fun TasksScreen(viewModel: MainViewModel) {
                 }
             } else {
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(filteredTasks, key = { it.id }) { task ->
                         val timerState = taskTimers[task.id]
                         val goal = goals.find { it.id == task.goalId }
+                        val linkedHabit = habits.find { it.id == task.habitId }
 
                         TaskCardItem(
                             task = task,
                             goal = goal,
+                            linkedHabit = linkedHabit,
                             timerState = timerState,
                             onStart = { viewModel.startTaskTimer(task.id, task.setDurationEnabled, task.estimatedMinutes) },
                             onPause = { viewModel.pauseTaskTimer(task.id) },
@@ -143,15 +146,17 @@ fun TasksScreen(viewModel: MainViewModel) {
     if (showAddTaskDialog) {
         AddTaskDialog(
             activeGoals = goals.filter { it.status == "ACTIVE" },
+            activeHabits = habits.filter { it.active },
             categories = userCategories,
             onDismiss = { showAddTaskDialog = false },
-            onConfirm = { title, desc, priority, category, goalId, dueDate, dueTime, repeatType, repeatDay, setDuration, estMinutes ->
+            onConfirm = { title, desc, priority, category, goalId, habitId, dueDate, dueTime, repeatType, repeatDay, setDuration, estMinutes ->
                 viewModel.addTask(
                     title = title,
                     description = desc,
                     priority = priority,
                     category = category,
                     goalId = goalId,
+                    habitId = habitId,
                     dueDate = dueDate,
                     dueTime = dueTime,
                     repeatType = repeatType,
@@ -168,6 +173,7 @@ fun TasksScreen(viewModel: MainViewModel) {
         EditTaskDialog(
             task = task,
             activeGoals = goals.filter { it.status == "ACTIVE" },
+            activeHabits = habits.filter { it.active },
             categories = userCategories,
             onDismiss = { taskToEdit = null },
             onConfirm = { updatedTask ->
@@ -182,6 +188,7 @@ fun TasksScreen(viewModel: MainViewModel) {
 fun TaskCardItem(
     task: Task,
     goal: Goal?,
+    linkedHabit: Habit?,
     timerState: TaskTimerState?,
     onStart: () -> Unit,
     onPause: () -> Unit,
@@ -191,25 +198,32 @@ fun TaskCardItem(
     onDelete: () -> Unit,
     onStatusToggle: () -> Unit
 ) {
+    var isExpanded by remember { mutableStateOf(false) }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("task_card_${task.id}"),
-        shape = RoundedCornerShape(16.dp),
+            .testTag("task_card_${task.id}")
+            .clickable { isExpanded = !isExpanded },
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (task.status == "DONE")
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
             else MaterialTheme.colorScheme.surface
-        )
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            // Main Compact Header Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = onStatusToggle,
-                    modifier = Modifier.testTag("task_checkbox_${task.id}")
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("task_checkbox_${task.id}")
                 ) {
                     Icon(
                         imageVector = if (task.status == "DONE") Icons.Default.CheckCircle else Icons.Outlined.Circle,
@@ -218,22 +232,38 @@ fun TaskCardItem(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
 
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text(
                         text = task.title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = if (task.status == "DONE") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            textDecoration = if (task.status == "DONE") TextDecoration.LineThrough else TextDecoration.None
+                        ),
+                        color = if (task.status == "DONE") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    // Compact Subtitle indicators
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
                         // Category Badge
-                        Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
                             Text(
                                 text = task.category,
                                 style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }
 
@@ -244,193 +274,219 @@ fun TaskCardItem(
                             "MEDIUM" -> Color(0xFF4CAF50)
                             else -> Color(0xFF9E9E9E)
                         }
-                        Surface(shape = RoundedCornerShape(4.dp), color = priorityColor.copy(alpha = 0.2f)) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = priorityColor.copy(alpha = 0.15f)
+                        ) {
                             Text(
                                 text = task.priority,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = priorityColor,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }
 
-                        if (goal != null) {
-                            Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                        if (linkedHabit != null) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = "🔁 ${linkedHabit.name}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
+                        } else if (goal != null) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
                                 Text(
                                     text = "🎯 ${goal.title}",
                                     style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
                             }
                         }
+
+                        if (!task.dueDate.isNullOrBlank()) {
+                            Text(
+                                text = "📅 ${task.dueDate}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
-                Row {
-                    IconButton(onClick = onEdit, modifier = Modifier.testTag("task_edit_button_${task.id}")) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit Task", tint = MaterialTheme.colorScheme.primary)
-                    }
-                    IconButton(onClick = onDelete, modifier = Modifier.testTag("task_delete_button_${task.id}")) {
-                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Task", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-
-            if (!task.description.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = task.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 48.dp)
-                )
-            }
-
-            if (!task.dueDate.isNullOrBlank() || task.setDurationEnabled || task.repeatType != null) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.padding(start = 48.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                // Expand/Collapse icon arrow
+                IconButton(
+                    onClick = { isExpanded = !isExpanded },
+                    modifier = Modifier.size(32.dp)
                 ) {
-                    if (!task.dueDate.isNullOrBlank()) {
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (isExpanded) "Collapse" else "Expand",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Expanded Details Section
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(modifier = Modifier.padding(top = 8.dp, start = 42.dp, end = 4.dp)) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+
+                    if (!task.description.isNullOrBlank()) {
                         Text(
-                            text = "📅 Due: ${task.dueDate} ${task.dueTime ?: ""}",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = task.description,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
-                    if (task.repeatType != null) {
-                        Text(
-                            text = "🔁 Repeat: ${task.repeatType}${if (task.repeatType == "Weekly" && task.repeatDayOfWeek != null) " (${task.repeatDayOfWeek.take(3)})" else ""}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                    }
-                    if (task.setDurationEnabled && task.estimatedMinutes != null) {
-                        Text(
-                            text = "⏱️ Est: ${task.estimatedMinutes}m",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
 
-            // Task Timer Control UI
-            Spacer(modifier = Modifier.height(12.dp))
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.fillMaxWidth().padding(start = 48.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val isTimerRunning = timerState?.isRunning == true
-
-                    // Live Ticker loop for running timer
-                    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                    LaunchedEffect(isTimerRunning) {
-                        if (isTimerRunning) {
-                            while (true) {
-                                nowMs = System.currentTimeMillis()
-                                kotlinx.coroutines.delay(500)
-                            }
+                    // Detailed metadata
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (!task.dueDate.isNullOrBlank()) {
+                            Text(
+                                text = "📅 Due: ${task.dueDate} ${task.dueTime ?: ""}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (task.repeatType != null) {
+                            Text(
+                                text = "🔁 Repeat: ${task.repeatType}${if (task.repeatType == "Weekly" && task.repeatDayOfWeek != null) " (${task.repeatDayOfWeek.take(3)})" else ""}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        if (task.setDurationEnabled && task.estimatedMinutes != null) {
+                            Text(
+                                text = "⏱️ Estimated Duration: ${task.estimatedMinutes} mins",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (linkedHabit != null) {
+                            Text(
+                                text = "🔁 Linked Habit: ${linkedHabit.name}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
+                        if (goal != null) {
+                            Text(
+                                text = "🎯 Associated Goal: ${goal.title}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
 
-                    // Timer Display Text recalculates with nowMs when running
-                    val timerDisplay = remember(timerState, isTimerRunning, nowMs) {
-                        calculateTimerDisplay(timerState, task, nowMs)
-                    }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = if (isTimerRunning) Icons.Default.Timer else Icons.Outlined.Timer,
-                            contentDescription = null,
-                            tint = if (isTimerRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = timerDisplay,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isTimerRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!isTimerRunning) {
-                            Button(
-                                onClick = onStart,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.testTag("task_start_timer_${task.id}")
-                            ) {
-                                Text("Start", fontSize = 12.sp)
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = onPause,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Text("Pause", fontSize = 12.sp)
-                            }
-                        }
-
-                        Button(
-                            onClick = onComplete,
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("task_complete_timer_${task.id}")
+                    // Timer Control Panel
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Complete", fontSize = 12.sp)
-                        }
+                            val isTimerRunning = timerState?.isRunning == true
 
-                        if (timerState != null) {
-                            TextButton(
-                                onClick = onCancel,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                            ) {
-                                Text("Cancel", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                            var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                            LaunchedEffect(isTimerRunning) {
+                                if (isTimerRunning) {
+                                    while (true) {
+                                        nowMs = System.currentTimeMillis()
+                                        kotlinx.coroutines.delay(500)
+                                    }
+                                }
                             }
+
+                            val timerDisplay = remember(timerState, isTimerRunning, nowMs) {
+                                calculateTimerDisplay(timerState, task, nowMs)
+                            }
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Timer,
+                                    contentDescription = null,
+                                    tint = if (isTimerRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = timerDisplay,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isTimerRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (isTimerRunning) {
+                                    IconButton(onClick = onPause, modifier = Modifier.size(32.dp)) {
+                                        Icon(Icons.Default.Pause, contentDescription = "Pause Timer", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                } else {
+                                    IconButton(onClick = onStart, modifier = Modifier.size(32.dp)) {
+                                        Icon(Icons.Default.PlayArrow, contentDescription = "Start Timer", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                                IconButton(onClick = onComplete, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.Check, contentDescription = "Complete with Timer", tint = Color(0xFF4CAF50))
+                                }
+                                if (timerState != null && (timerState.accumulatedSeconds > 0 || timerState.isRunning)) {
+                                    IconButton(onClick = onCancel, modifier = Modifier.size(32.dp)) {
+                                        Icon(Icons.Default.Close, contentDescription = "Cancel Timer", tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Action Buttons (Edit & Delete)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = onEdit, modifier = Modifier.testTag("task_edit_button_${task.id}")) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Edit")
+                        }
+                        TextButton(onClick = onDelete, modifier = Modifier.testTag("task_delete_button_${task.id}")) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Delete", color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
             }
         }
-    }
-}
-
-private fun calculateTimerDisplay(timerState: TaskTimerState?, task: Task, nowMs: Long): String {
-    if (timerState == null) {
-        return if (task.setDurationEnabled && task.estimatedMinutes != null) "${task.estimatedMinutes}:00 remaining" else "00:00"
-    }
-
-    var totalElapsedSecs = timerState.accumulatedSeconds
-    if (timerState.isRunning) {
-        totalElapsedSecs += (nowMs - timerState.startSystemTimeMs) / 1000
-    }
-
-    return if (timerState.setDurationEnabled && timerState.targetSeconds > 0) {
-        val remaining = timerState.targetSeconds - totalElapsedSecs
-        if (remaining >= 0) {
-            val mins = remaining / 60
-            val secs = remaining % 60
-            "%02d:%02d remaining".format(mins, secs)
-        } else {
-            val overtime = totalElapsedSecs - timerState.targetSeconds
-            val mins = overtime / 60
-            val secs = overtime % 60
-            "+%02d:%02d overtime".format(mins, secs)
-        }
-    } else {
-        val mins = totalElapsedSecs / 60
-        val secs = totalElapsedSecs % 60
-        "%02d:%02d elapsed".format(mins, secs)
     }
 }
 
@@ -438,6 +494,7 @@ private fun calculateTimerDisplay(timerState: TaskTimerState?, task: Task, nowMs
 @Composable
 fun AddTaskDialog(
     activeGoals: List<Goal>,
+    activeHabits: List<Habit>,
     categories: List<String>,
     onDismiss: () -> Unit,
     onConfirm: (
@@ -446,6 +503,7 @@ fun AddTaskDialog(
         priority: String,
         category: String,
         goalId: Int?,
+        habitId: Int?,
         dueDate: String?,
         dueTime: String?,
         repeatType: String?,
@@ -457,8 +515,13 @@ fun AddTaskDialog(
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var priority by remember { mutableStateOf("Medium") }
-    var category by remember(categories) { mutableStateOf(categories.firstOrNull() ?: "Other") }
+    // Default category to "Others" or "Other" if available
+    val defaultCat = categories.firstOrNull { it.equals("Others", ignoreCase = true) || it.equals("Other", ignoreCase = true) }
+        ?: categories.firstOrNull()
+        ?: "Others"
+    var category by remember(categories) { mutableStateOf(defaultCat) }
     var selectedGoalId by remember { mutableStateOf<Int?>(null) }
+    var selectedHabitId by remember { mutableStateOf<Int?>(null) }
 
     // Configurable Toggles
     var deadlineEnabled by remember { mutableStateOf(false) }
@@ -474,6 +537,7 @@ fun AddTaskDialog(
 
     var categoryExpanded by remember { mutableStateOf(false) }
     var goalExpanded by remember { mutableStateOf(false) }
+    var habitExpanded by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -489,7 +553,6 @@ fun AddTaskDialog(
                     )
                 }
 
-                // Multi-line Bulleted Description Input
                 item {
                     OutlinedTextField(
                         value = description,
@@ -500,7 +563,6 @@ fun AddTaskDialog(
                     )
                 }
 
-                // Priority Selection
                 item {
                     Text("Priority Level:", style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -514,7 +576,7 @@ fun AddTaskDialog(
                     }
                 }
 
-                // Category Selector
+                // Category Selector (Defaults to Others)
                 item {
                     ExposedDropdownMenuBox(
                         expanded = categoryExpanded,
@@ -545,7 +607,50 @@ fun AddTaskDialog(
                     }
                 }
 
-                // Assign to Goal
+                // Assign to Habit (Optional)
+                item {
+                    ExposedDropdownMenuBox(
+                        expanded = habitExpanded,
+                        onExpandedChange = { habitExpanded = !habitExpanded }
+                    ) {
+                        val selectedHabitName = activeHabits.find { it.id == selectedHabitId }?.name ?: "None"
+                        OutlinedTextField(
+                            value = selectedHabitName,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Assign to Habit (Optional)") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = habitExpanded) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = habitExpanded,
+                            onDismissRequest = { habitExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("None") },
+                                onClick = {
+                                    selectedHabitId = null
+                                    habitExpanded = false
+                                }
+                            )
+                            activeHabits.forEach { habit ->
+                                DropdownMenuItem(
+                                    text = { Text("🔁 ${habit.name}") },
+                                    onClick = {
+                                        selectedHabitId = habit.id
+                                        // Auto align category if habit has custom category
+                                        if (habit.category.isNotBlank() && categories.contains(habit.category)) {
+                                            category = habit.category
+                                        }
+                                        habitExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Assign to Goal (Optional)
                 item {
                     ExposedDropdownMenuBox(
                         expanded = goalExpanded,
@@ -619,7 +724,7 @@ fun AddTaskDialog(
                     }
                 }
 
-                // 2. Repeat Task Toggle (Daily or Weekly)
+                // 2. Repeat Task Toggle
                 item {
                     Card(shape = RoundedCornerShape(8.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))) {
                         Column(modifier = Modifier.padding(8.dp)) {
@@ -699,6 +804,7 @@ fun AddTaskDialog(
                         priority,
                         category,
                         selectedGoalId,
+                        selectedHabitId,
                         if (deadlineEnabled) dueDateText.ifBlank { null } else null,
                         if (deadlineEnabled) dueTimeText.ifBlank { null } else null,
                         if (repeatEnabled) repeatType else null,
@@ -726,6 +832,7 @@ fun AddTaskDialog(
 fun EditTaskDialog(
     task: Task,
     activeGoals: List<Goal>,
+    activeHabits: List<Habit>,
     categories: List<String>,
     onDismiss: () -> Unit,
     onConfirm: (updatedTask: Task) -> Unit
@@ -735,6 +842,7 @@ fun EditTaskDialog(
     var priority by remember { mutableStateOf(task.priority.lowercase().replaceFirstChar { it.uppercase() }) }
     var category by remember { mutableStateOf(task.category) }
     var selectedGoalId by remember { mutableStateOf(task.goalId) }
+    var selectedHabitId by remember { mutableStateOf(task.habitId) }
 
     var deadlineEnabled by remember { mutableStateOf(!task.dueDate.isNullOrBlank()) }
     var dueDateText by remember { mutableStateOf(task.dueDate ?: "") }
@@ -749,6 +857,7 @@ fun EditTaskDialog(
 
     var categoryExpanded by remember { mutableStateOf(false) }
     var goalExpanded by remember { mutableStateOf(false) }
+    var habitExpanded by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -810,6 +919,45 @@ fun EditTaskDialog(
                                     onClick = {
                                         category = cat
                                         categoryExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Assign to Habit (Optional)
+                item {
+                    ExposedDropdownMenuBox(
+                        expanded = habitExpanded,
+                        onExpandedChange = { habitExpanded = !habitExpanded }
+                    ) {
+                        val selectedHabitName = activeHabits.find { it.id == selectedHabitId }?.name ?: "None"
+                        OutlinedTextField(
+                            value = selectedHabitName,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Assign to Habit (Optional)") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = habitExpanded) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = habitExpanded,
+                            onDismissRequest = { habitExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("None") },
+                                onClick = {
+                                    selectedHabitId = null
+                                    habitExpanded = false
+                                }
+                            )
+                            activeHabits.forEach { habit ->
+                                DropdownMenuItem(
+                                    text = { Text("🔁 ${habit.name}") },
+                                    onClick = {
+                                        selectedHabitId = habit.id
+                                        habitExpanded = false
                                     }
                                 )
                             }
@@ -966,6 +1114,7 @@ fun EditTaskDialog(
                         priority = priority.uppercase(),
                         category = category,
                         goalId = selectedGoalId,
+                        habitId = selectedHabitId,
                         dueDate = if (deadlineEnabled) dueDateText.ifBlank { null } else null,
                         dueTime = if (deadlineEnabled) dueTimeText.ifBlank { null } else null,
                         repeatType = if (repeatEnabled) repeatType else null,
@@ -987,4 +1136,24 @@ fun EditTaskDialog(
             }
         }
     )
+}
+
+fun calculateTimerDisplay(timerState: TaskTimerState?, task: Task, nowMs: Long): String {
+    if (timerState == null) {
+        val target = task.estimatedMinutes ?: 0
+        return if (target > 0) "00:00 / %02d:00".format(target) else "00:00"
+    }
+    var totalSeconds = timerState.accumulatedSeconds
+    if (timerState.isRunning) {
+        totalSeconds += (nowMs - timerState.startSystemTimeMs) / 1000
+    }
+    val elapsedMins = totalSeconds / 60
+    val elapsedSecs = totalSeconds % 60
+    val targetMins = task.estimatedMinutes ?: (timerState.targetSeconds / 60).toInt()
+
+    return if (task.setDurationEnabled && targetMins > 0) {
+        "%02d:%02d / %02d:00".format(elapsedMins, elapsedSecs, targetMins)
+    } else {
+        "%02d:%02d".format(elapsedMins, elapsedSecs)
+    }
 }
