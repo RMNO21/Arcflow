@@ -147,15 +147,15 @@ class AppRepository(private val db: AppDatabase) {
         val goal = goalDao.getGoalById(goalId) ?: return
 
         if (milestones.isEmpty()) {
-            goalDao.updateGoal(goal.copy(progress = 0))
+            goalDao.updateGoal(goal.copy(progress = 0, status = "ACTIVE"))
             return
         }
 
         val completedCount = milestones.count { it.completed }
         val progress = (completedCount.toFloat() / milestones.size * 100).toInt()
         
-        // Auto-achieve if progress is 100%
-        val updatedStatus = if (progress == 100) "ACHIEVED" else goal.status
+        // Auto-achieve if progress is 100%, set back to ACTIVE if progress is less than 100%
+        val updatedStatus = if (progress == 100) "ACHIEVED" else "ACTIVE"
         goalDao.updateGoal(goal.copy(progress = progress, status = updatedStatus))
     }
 

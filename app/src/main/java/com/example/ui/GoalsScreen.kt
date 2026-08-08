@@ -148,11 +148,28 @@ fun GoalCardItem(goal: Goal, viewModel: MainViewModel) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Progress: ${goal.progress}%",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Progress: ${goal.progress}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    val isAchieved = goal.status == "ACHIEVED"
+                    val statusColor = if (isAchieved) Color(0xFF4CAF50) else MaterialTheme.colorScheme.secondary
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = statusColor.copy(alpha = 0.15f)
+                    ) {
+                        Text(
+                            text = if (isAchieved) "Achieved 🎉" else "Active",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = statusColor,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
                 if (!goal.targetDate.isNullOrBlank()) {
                     Text(
                         text = "Target: ${goal.targetDate}",
