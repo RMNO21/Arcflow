@@ -3,6 +3,7 @@ package com.example.ui
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.animation.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -548,7 +549,7 @@ fun AddTaskDialog(
 
     var repeatEnabled by remember { mutableStateOf(false) }
     var repeatType by remember { mutableStateOf("Daily") }
-    var repeatDay by remember { mutableStateOf("Monday") }
+    var selectedWeeklyDays by remember { mutableStateOf(setOf("Monday")) }
 
     var setDurationEnabled by remember { mutableStateOf(false) }
     var estimatedMinutesText by remember { mutableStateOf("30") }
@@ -764,30 +765,52 @@ fun AddTaskDialog(
                                 }
 
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = dueDateText,
-                                        onValueChange = { dueDateText = it },
-                                        label = { Text("Date") },
-                                        placeholder = { Text("YYYY-MM-DD") },
-                                        trailingIcon = {
-                                            IconButton(onClick = { datePickerDialog.show() }) {
-                                                Icon(Icons.Default.CalendarToday, contentDescription = "Pick Date")
+                                    Surface(
+                                        onClick = { datePickerDialog.show() },
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.weight(1f).testTag("add_task_date_picker_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column {
+                                                Text("Date", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    text = if (dueDateText.isNotBlank()) dueDateText else "Select Date",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = if (dueDateText.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                                                )
                                             }
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    OutlinedTextField(
-                                        value = dueTimeText,
-                                        onValueChange = { dueTimeText = it },
-                                        label = { Text("Time") },
-                                        placeholder = { Text("23:59") },
-                                        trailingIcon = {
-                                            IconButton(onClick = { timePickerDialog.show() }) {
-                                                Icon(Icons.Default.Schedule, contentDescription = "Pick Time")
+                                            Icon(Icons.Default.CalendarToday, contentDescription = "Pick Date", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = { timePickerDialog.show() },
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.weight(1f).testTag("add_task_time_picker_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column {
+                                                Text("Time", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    text = if (dueTimeText.isNotBlank()) dueTimeText else "Select Time",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = if (dueTimeText.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                                                )
                                             }
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                            Icon(Icons.Default.Schedule, contentDescription = "Pick Time", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -820,14 +843,21 @@ fun AddTaskDialog(
 
                                 if (repeatType == "Weekly") {
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    Text("Day of Week:", style = MaterialTheme.typography.labelSmall)
+                                    Text("Select Repeat Days:", style = MaterialTheme.typography.labelSmall)
                                     Spacer(modifier = Modifier.height(4.dp))
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         val days = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
                                         items(days) { day ->
+                                            val isSelected = selectedWeeklyDays.contains(day)
                                             FilterChip(
-                                                selected = repeatDay == day,
-                                                onClick = { repeatDay = day },
+                                                selected = isSelected,
+                                                onClick = {
+                                                    selectedWeeklyDays = if (isSelected) {
+                                                        if (selectedWeeklyDays.size > 1) selectedWeeklyDays - day else selectedWeeklyDays
+                                                    } else {
+                                                        selectedWeeklyDays + day
+                                                    }
+                                                },
                                                 label = { Text(day.take(3), fontSize = 11.sp) }
                                             )
                                         }
@@ -878,7 +908,7 @@ fun AddTaskDialog(
                         if (deadlineEnabled) dueDateText.ifBlank { null } else null,
                         if (deadlineEnabled) dueTimeText.ifBlank { null } else null,
                         if (repeatEnabled) repeatType else null,
-                        if (repeatEnabled && repeatType == "Weekly") repeatDay else null,
+                        if (repeatEnabled && repeatType == "Weekly") selectedWeeklyDays.joinToString(",") else null,
                         setDurationEnabled,
                         if (setDurationEnabled) estimatedMinutesText.toIntOrNull() else null
                     )
@@ -920,7 +950,10 @@ fun EditTaskDialog(
 
     var repeatEnabled by remember { mutableStateOf(task.repeatType != null) }
     var repeatType by remember { mutableStateOf(task.repeatType ?: "Daily") }
-    var repeatDay by remember { mutableStateOf(task.repeatDayOfWeek ?: "Monday") }
+    val initialDays = remember(task.repeatDayOfWeek) {
+        task.repeatDayOfWeek?.split(",")?.map { it.trim() }?.toSet() ?: setOf("Monday")
+    }
+    var selectedWeeklyDays by remember { mutableStateOf(initialDays) }
 
     var setDurationEnabled by remember { mutableStateOf(task.setDurationEnabled) }
     var estimatedMinutesText by remember { mutableStateOf((task.estimatedMinutes ?: 30).toString()) }
@@ -1127,30 +1160,52 @@ fun EditTaskDialog(
                                 }
 
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = dueDateText,
-                                        onValueChange = { dueDateText = it },
-                                        label = { Text("Date") },
-                                        placeholder = { Text("YYYY-MM-DD") },
-                                        trailingIcon = {
-                                            IconButton(onClick = { datePickerDialog.show() }) {
-                                                Icon(Icons.Default.CalendarToday, contentDescription = "Pick Date")
+                                    Surface(
+                                        onClick = { datePickerDialog.show() },
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.weight(1f).testTag("edit_task_date_picker_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column {
+                                                Text("Date", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    text = if (dueDateText.isNotBlank()) dueDateText else "Select Date",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = if (dueDateText.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                                                )
                                             }
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    OutlinedTextField(
-                                        value = dueTimeText,
-                                        onValueChange = { dueTimeText = it },
-                                        label = { Text("Time") },
-                                        placeholder = { Text("23:59") },
-                                        trailingIcon = {
-                                            IconButton(onClick = { timePickerDialog.show() }) {
-                                                Icon(Icons.Default.Schedule, contentDescription = "Pick Time")
+                                            Icon(Icons.Default.CalendarToday, contentDescription = "Pick Date", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = { timePickerDialog.show() },
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.weight(1f).testTag("edit_task_time_picker_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column {
+                                                Text("Time", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    text = if (dueTimeText.isNotBlank()) dueTimeText else "Select Time",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = if (dueTimeText.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                                                )
                                             }
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                            Icon(Icons.Default.Schedule, contentDescription = "Pick Time", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1182,14 +1237,21 @@ fun EditTaskDialog(
 
                                 if (repeatType == "Weekly") {
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    Text("Day of Week:", style = MaterialTheme.typography.labelSmall)
+                                    Text("Select Repeat Days:", style = MaterialTheme.typography.labelSmall)
                                     Spacer(modifier = Modifier.height(4.dp))
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         val days = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
                                         items(days) { day ->
+                                            val isSelected = selectedWeeklyDays.contains(day)
                                             FilterChip(
-                                                selected = repeatDay == day,
-                                                onClick = { repeatDay = day },
+                                                selected = isSelected,
+                                                onClick = {
+                                                    selectedWeeklyDays = if (isSelected) {
+                                                        if (selectedWeeklyDays.size > 1) selectedWeeklyDays - day else selectedWeeklyDays
+                                                    } else {
+                                                        selectedWeeklyDays + day
+                                                    }
+                                                },
                                                 label = { Text(day.take(3), fontSize = 11.sp) }
                                             )
                                         }
@@ -1239,7 +1301,7 @@ fun EditTaskDialog(
                         dueDate = if (deadlineEnabled) dueDateText.ifBlank { null } else null,
                         dueTime = if (deadlineEnabled) dueTimeText.ifBlank { null } else null,
                         repeatType = if (repeatEnabled) repeatType else null,
-                        repeatDayOfWeek = if (repeatEnabled && repeatType == "Weekly") repeatDay else null,
+                        repeatDayOfWeek = if (repeatEnabled && repeatType == "Weekly") selectedWeeklyDays.joinToString(",") else null,
                         setDurationEnabled = setDurationEnabled,
                         estimatedMinutes = if (setDurationEnabled) estimatedMinutesText.toIntOrNull() else null
                     )

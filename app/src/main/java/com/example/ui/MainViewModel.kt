@@ -180,6 +180,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 user = newUser.copy(id = newId.toInt())
             }
             _currentUser.value = user
+            user?.let { repository.syncAllGoals(it.id) }
         }
     }
 
@@ -464,7 +465,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         title: String,
         description: String?,
         parentId: Int? = null,
-        dependencyType: String = "PARALLEL",
+        dependencyType: String = "SEQUENTIAL",
         targetDate: String? = null,
         dueTime: String? = null,
         orderIndex: Int = 0
@@ -484,12 +485,85 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 dueTime = dueTime,
                 completed = false,
                 completedAt = null,
-                dependencyType = dependencyType,
+                dependencyType = "SEQUENTIAL",
                 orderIndex = orderIndex,
                 createdAt = getTodayISO()
             )
             repository.insertMilestone(milestone, user.id)
             showToast("Milestone added")
+        }
+    }
+
+    fun addStepByStepMilestones(
+        goalId: Int,
+        parentId: Int?,
+        steps: List<Pair<String, String?>>,
+        targetDate: String? = null,
+        dueTime: String? = null
+    ) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            val validSteps = steps.filter { it.first.isNotBlank() }
+            if (validSteps.isEmpty()) {
+                showToast("At least one step title is required")
+                return@launch
+            }
+
+            val existing = repository.getMilestonesList(goalId)
+            val siblingCount = existing.count { it.parentId == parentId }
+
+            validSteps.forEachIndexed { idx, step ->
+                val milestone = GoalMilestone(
+                    goalId = goalId,
+                    parentId = parentId,
+                    title = step.first.trim(),
+                    description = step.second?.takeIf { it.isNotBlank() },
+                    targetDate = targetDate,
+                    dueTime = dueTime,
+                    completed = false,
+                    completedAt = null,
+                    dependencyType = "SEQUENTIAL",
+                    orderIndex = siblingCount + idx,
+                    createdAt = getTodayISO()
+                )
+                repository.insertMilestone(milestone, user.id)
+            }
+            showToast("Added ${validSteps.size} step(s)")
+        }
+    }
+
+    fun updateStepDetails(
+        milestone: GoalMilestone,
+        title: String,
+        description: String?,
+        targetDate: String?,
+        dueTime: String?
+    ) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.updateStepDetails(
+                milestone = milestone,
+                title = title.trim(),
+                description = description?.takeIf { it.isNotBlank() },
+                targetDate = targetDate,
+                dueTime = dueTime,
+                userId = user.id
+            )
+            showToast("Step updated")
+        }
+    }
+
+    fun moveStepUp(milestone: GoalMilestone) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.moveStep(milestone, directionUp = true, userId = user.id)
+        }
+    }
+
+    fun moveStepDown(milestone: GoalMilestone) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.moveStep(milestone, directionUp = false, userId = user.id)
         }
     }
 
@@ -557,7 +631,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val completedAt = if (newStatus == "DONE") getTodayISO() else null
             repository.updateTask(task.copy(status = newStatus, completedAt = completedAt))
-            
+
+            // Handle recurring task reschedule/auto-generation
+            if (newStatus == "DONE" && !task.repeatType.isNullOrBlank() && task.repeatType != "NONE") {
+                val nextDueDate = DeadlineUtils.computeNextRecurringDate(
+                    currentDueDate = task.dueDate,
+                    repeatType = task.repeatType,
+                    repeatDayOfWeek = task.repeatDayOfWeek
+                )
+                val nextRecurringTask = task.copy(
+                    id = 0,
+                    status = "TODO",
+                    dueDate = nextDueDate,
+                    completedAt = null,
+                    createdAt = getTodayISO()
+                )
+                repository.insertTask(nextRecurringTask)
+            }
+
             // Auto check off linked habit when checking off an assigned task
             if (newStatus == "DONE" && task.habitId != null) {
                 val habit = repository.getHabitById(task.habitId)

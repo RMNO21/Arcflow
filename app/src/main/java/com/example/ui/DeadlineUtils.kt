@@ -106,4 +106,69 @@ object DeadlineUtils {
     fun getTodayISO(): String {
         return SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
     }
+
+    /**
+     * Requirement 5: Calculate next date for Daily and Flexible Weekly recurring tasks
+     */
+    fun computeNextRecurringDate(
+        currentDueDate: String?,
+        repeatType: String?,
+        repeatDayOfWeek: String?
+    ): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val baseDate = if (!currentDueDate.isNullOrBlank()) {
+            try { sdf.parse(currentDueDate) ?: Date() } catch (e: Exception) { Date() }
+        } else {
+            Date()
+        }
+
+        val cal = Calendar.getInstance()
+        cal.time = baseDate
+
+        // If base date is in the past, anchor from today instead
+        if (cal.timeInMillis < System.currentTimeMillis() - (24 * 60 * 60 * 1000)) {
+            cal.time = Date()
+        }
+
+        val typeLower = repeatType?.lowercase(Locale.getDefault()) ?: ""
+        if (typeLower.contains("daily")) {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+            return sdf.format(cal.time)
+        }
+
+        if (typeLower.contains("weekly")) {
+            val selectedDaysList = repeatDayOfWeek?.split(",")?.map { it.trim().lowercase(Locale.getDefault()) } ?: emptyList()
+            val targetCalendarDays = mutableSetOf<Int>()
+
+            selectedDaysList.forEach { dayStr ->
+                when {
+                    dayStr.startsWith("mon") -> targetCalendarDays.add(Calendar.MONDAY)
+                    dayStr.startsWith("tue") -> targetCalendarDays.add(Calendar.TUESDAY)
+                    dayStr.startsWith("wed") -> targetCalendarDays.add(Calendar.WEDNESDAY)
+                    dayStr.startsWith("thu") -> targetCalendarDays.add(Calendar.THURSDAY)
+                    dayStr.startsWith("fri") -> targetCalendarDays.add(Calendar.FRIDAY)
+                    dayStr.startsWith("sat") -> targetCalendarDays.add(Calendar.SATURDAY)
+                    dayStr.startsWith("sun") -> targetCalendarDays.add(Calendar.SUNDAY)
+                }
+            }
+
+            if (targetCalendarDays.isEmpty()) {
+                // Default to +7 days if no specific day parsed
+                cal.add(Calendar.DAY_OF_YEAR, 7)
+                return sdf.format(cal.time)
+            }
+
+            // Move forward day by day until hitting one of the selected target days
+            for (i in 1..7) {
+                cal.add(Calendar.DAY_OF_YEAR, 1)
+                if (targetCalendarDays.contains(cal.get(Calendar.DAY_OF_WEEK))) {
+                    return sdf.format(cal.time)
+                }
+            }
+        }
+
+        // Default fallback +1 day
+        cal.add(Calendar.DAY_OF_YEAR, 1)
+        return sdf.format(cal.time)
+    }
 }

@@ -36,6 +36,7 @@ fun HabitsScreen(viewModel: MainViewModel) {
     var showAddDialog by remember { mutableStateOf(false) }
     var showManageCategoriesDialog by remember { mutableStateOf(false) }
     var habitToEdit by remember { mutableStateOf<Habit?>(null) }
+    var habitToDelete by remember { mutableStateOf<Habit?>(null) }
 
     Scaffold(
         floatingActionButton = {
@@ -209,10 +210,10 @@ fun HabitsScreen(viewModel: MainViewModel) {
                                             tint = MaterialTheme.colorScheme.primary
                                         )
                                     }
-                                    IconButton(onClick = { viewModel.deleteHabit(habit.id) }) {
+                                    IconButton(onClick = { habitToDelete = habit }) {
                                         Icon(
                                             imageVector = Icons.Default.DeleteOutline,
-                                            contentDescription = "Archive Habit",
+                                            contentDescription = "Delete Habit",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -223,6 +224,31 @@ fun HabitsScreen(viewModel: MainViewModel) {
                 }
             }
         }
+    }
+
+    if (habitToDelete != null) {
+        val habit = habitToDelete!!
+        AlertDialog(
+            onDismissRequest = { habitToDelete = null },
+            title = { Text("Delete Habit?") },
+            text = { Text("Are you sure you want to delete '${habit.name}'? This will delete all tracked streaks and completion history.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val id = habit.id
+                        habitToDelete = null
+                        viewModel.deleteHabit(id)
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { habitToDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showAddDialog) {

@@ -87,6 +87,9 @@ interface GoalDao {
     @Query("SELECT * FROM goals WHERE user_id = :userId ORDER BY id DESC")
     fun getGoals(userId: Int): Flow<List<Goal>>
 
+    @Query("SELECT * FROM goals WHERE user_id = :userId")
+    suspend fun getGoalsList(userId: Int): List<Goal>
+
     @Query("SELECT * FROM goals WHERE id = :id LIMIT 1")
     suspend fun getGoalById(id: Int): Goal?
 
@@ -100,10 +103,10 @@ interface GoalDao {
     suspend fun deleteGoalById(id: Int)
 
     // Milestones
-    @Query("SELECT * FROM goal_milestones WHERE goal_id = :goalId ORDER BY id ASC")
+    @Query("SELECT * FROM goal_milestones WHERE goal_id = :goalId ORDER BY order_index ASC, id ASC")
     fun getMilestonesForGoal(goalId: Int): Flow<List<GoalMilestone>>
 
-    @Query("SELECT * FROM goal_milestones WHERE goal_id = :goalId")
+    @Query("SELECT * FROM goal_milestones WHERE goal_id = :goalId ORDER BY order_index ASC, id ASC")
     suspend fun getMilestonesList(goalId: Int): List<GoalMilestone>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

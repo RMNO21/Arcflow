@@ -2,11 +2,13 @@ package com.example.ui
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -14,11 +16,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.Goal
@@ -117,6 +122,8 @@ fun GoalCardItem(goal: Goal, viewModel: MainViewModel) {
     val milestones by viewModel.getMilestonesForGoal(goal.id).collectAsState(initial = emptyList())
     var showAddMilestoneDialog by remember { mutableStateOf(false) }
     var selectedParentForNewMilestone by remember { mutableStateOf<GoalMilestone?>(null) }
+    var editingStep by remember { mutableStateOf<GoalMilestone?>(null) }
+    var showDeleteGoalDialog by remember { mutableStateOf(false) }
 
     val activeIds = remember(milestones) { getActiveMilestoneIds(milestones) }
     val rootMilestones = remember(milestones) {
@@ -155,9 +162,32 @@ fun GoalCardItem(goal: Goal, viewModel: MainViewModel) {
                     }
                 }
 
-                IconButton(onClick = { viewModel.deleteGoal(goal.id) }) {
+                IconButton(onClick = { showDeleteGoalDialog = true }) {
                     Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Goal", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+
+            if (showDeleteGoalDialog) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteGoalDialog = false },
+                    title = { Text("Delete Goal?") },
+                    text = { Text("Are you sure you want to delete '${goal.title}'? This will also remove all tracked milestones and step progress.") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showDeleteGoalDialog = false
+                                viewModel.deleteGoal(goal.id)
+                            }
+                        ) {
+                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDeleteGoalDialog = false }) {
+                            Text("Cancel")
+                        }
+                    }
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -183,19 +213,6 @@ fun GoalCardItem(goal: Goal, viewModel: MainViewModel) {
                             style = MaterialTheme.typography.labelSmall,
                             color = statusColor,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-
-                    // Category Tag
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        Text(
-                            text = goal.category,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
@@ -234,7 +251,7 @@ fun GoalCardItem(goal: Goal, viewModel: MainViewModel) {
                 trackColor = MaterialTheme.colorScheme.surfaceVariant
             )
 
-            // Milestones Section
+            // Milestones & Steps Section
             Spacer(modifier = Modifier.height(16.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -242,7 +259,7 @@ fun GoalCardItem(goal: Goal, viewModel: MainViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Milestones (${milestones.count { it.completed }}/${milestones.size})",
+                    text = "Milestones & Steps (${milestones.count { it.completed }}/${milestones.size})",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -252,30 +269,34 @@ fun GoalCardItem(goal: Goal, viewModel: MainViewModel) {
                 }) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add Root Milestone")
+                    Text("Add Milestone")
                 }
             }
 
             if (rootMilestones.isEmpty()) {
                 Text(
-                    text = "No milestones created yet. Add one to start tracking progression.",
+                    text = "No milestones created yet. Add a milestone or step to start tracking progression.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
             } else {
-                rootMilestones.forEach { milestone ->
-                    MilestoneTreeNode(
+                rootMilestones.forEachIndexed { idx, milestone ->
+                    MilestoneContainerCard(
                         milestone = milestone,
                         allMilestones = milestones,
                         activeIds = activeIds,
-                        depth = 0,
+                        indexInParent = idx,
+                        totalSiblings = rootMilestones.size,
                         onToggle = { m, completed -> viewModel.toggleMilestone(m, completed) },
                         onDelete = { mId -> viewModel.deleteMilestone(mId, goal.id) },
-                        onAddSubMilestone = { parent ->
+                        onAddStep = { parent ->
                             selectedParentForNewMilestone = parent
                             showAddMilestoneDialog = true
-                        }
+                        },
+                        onMoveUp = { m -> viewModel.moveStepUp(m) },
+                        onMoveDown = { m -> viewModel.moveStepDown(m) },
+                        onEditStep = { m -> editingStep = m }
                     )
                 }
             }
@@ -287,13 +308,11 @@ fun GoalCardItem(goal: Goal, viewModel: MainViewModel) {
             existingMilestones = milestones,
             initialParent = selectedParentForNewMilestone,
             onDismiss = { showAddMilestoneDialog = false },
-            onConfirm = { title, desc, parentId, depType, targetDate, dueTime ->
-                viewModel.addMilestone(
+            onConfirmSteps = { parentId, steps, targetDate, dueTime ->
+                viewModel.addStepByStepMilestones(
                     goalId = goal.id,
-                    title = title,
-                    description = desc,
                     parentId = parentId,
-                    dependencyType = depType,
+                    steps = steps,
                     targetDate = targetDate,
                     dueTime = dueTime
                 )
@@ -301,186 +320,649 @@ fun GoalCardItem(goal: Goal, viewModel: MainViewModel) {
             }
         )
     }
+
+    if (editingStep != null) {
+        editingStep?.let { step ->
+            EditStepDialog(
+                milestone = step,
+                onDismiss = { editingStep = null },
+                onConfirm = { title, desc, targetDate, dueTime ->
+                    viewModel.updateStepDetails(
+                        milestone = step,
+                        title = title,
+                        description = desc,
+                        targetDate = targetDate,
+                        dueTime = dueTime
+                    )
+                    editingStep = null
+                }
+            )
+        }
+    }
 }
 
 @Composable
-fun MilestoneTreeNode(
+fun MilestoneContainerCard(
     milestone: GoalMilestone,
     allMilestones: List<GoalMilestone>,
     activeIds: Set<Int>,
-    depth: Int = 0,
+    indexInParent: Int,
+    totalSiblings: Int,
     onToggle: (GoalMilestone, Boolean) -> Unit,
     onDelete: (Int) -> Unit,
-    onAddSubMilestone: (GoalMilestone) -> Unit
+    onAddStep: (GoalMilestone) -> Unit,
+    onMoveUp: (GoalMilestone) -> Unit,
+    onMoveDown: (GoalMilestone) -> Unit,
+    onEditStep: (GoalMilestone) -> Unit
 ) {
-    val children = remember(allMilestones, milestone.id) {
+    val steps = remember(allMilestones, milestone.id) {
         allMilestones.filter { it.parentId == milestone.id }.sortedWith(compareBy({ it.orderIndex }, { it.id }))
     }
-    val isActive = activeIds.contains(milestone.id)
+    var showConfirmDeleteMilestone by remember { mutableStateOf(false) }
+
+    val isMilestoneCompleted = milestone.completed || (steps.isNotEmpty() && steps.all { it.completed })
+    val isMilestoneActive = activeIds.contains(milestone.id)
     val relativeDeadline = remember(milestone.targetDate, milestone.dueTime) {
         DeadlineUtils.formatRelativeDeadline(milestone.targetDate, milestone.dueTime)
     }
 
-    Column(
+    val completedStepCount = steps.count { it.completed }
+
+    OutlinedCard(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = when {
+                isMilestoneCompleted -> Color(0xFFF1F8E9)
+                isMilestoneActive -> MaterialTheme.colorScheme.surface
+                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+            }
+        ),
+        border = BorderStroke(
+            width = if (isMilestoneActive && !isMilestoneCompleted) 1.5.dp else 1.dp,
+            color = when {
+                isMilestoneCompleted -> Color(0xFF81C784)
+                isMilestoneActive -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.outlineVariant
+            }
+        ),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = (depth * 16).dp, top = 4.dp, bottom = 4.dp)
+            .padding(vertical = 8.dp)
+            .testTag("milestone_card_${milestone.id}")
     ) {
-        Card(
-            shape = RoundedCornerShape(8.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = if (milestone.completed)
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                else if (isActive)
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
-                else
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.15f)
-            ),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(8.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Milestone Header
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Checkbox(
-                        checked = milestone.completed,
-                        onCheckedChange = { onToggle(milestone, it) },
-                        modifier = Modifier.testTag("milestone_checkbox_${milestone.id}")
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = when {
+                                isMilestoneCompleted -> Color(0xFF4CAF50)
+                                isMilestoneActive -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            contentColor = when {
+                                isMilestoneCompleted -> Color.White
+                                isMilestoneActive -> MaterialTheme.colorScheme.onPrimary
+                                else -> MaterialTheme.colorScheme.outline
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "📌",
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
 
-                    Spacer(modifier = Modifier.width(6.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = milestone.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (milestone.completed) FontWeight.Normal else FontWeight.SemiBold,
-                            color = if (milestone.completed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
-                        )
-
-                        if (!milestone.description.isNullOrBlank()) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = milestone.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Milestone ${indexInParent + 1}: ${milestone.title}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isMilestoneCompleted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                            )
+
+                            if (!milestone.description.isNullOrBlank()) {
+                                Text(
+                                    text = milestone.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    // Milestone Action Controls
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Reorder Move Up
+                        if (indexInParent > 0) {
+                            IconButton(
+                                onClick = { onMoveUp(milestone) },
+                                modifier = Modifier.size(28.dp).testTag("move_up_step_${milestone.id}")
+                            ) {
+                                Icon(
+                                    Icons.Default.ArrowUpward,
+                                    contentDescription = "Move milestone up",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        // Reorder Move Down
+                        if (indexInParent < totalSiblings - 1) {
+                            IconButton(
+                                onClick = { onMoveDown(milestone) },
+                                modifier = Modifier.size(28.dp).testTag("move_down_step_${milestone.id}")
+                            ) {
+                                Icon(
+                                    Icons.Default.ArrowDownward,
+                                    contentDescription = "Move milestone down",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        // Edit Milestone
+                        IconButton(
+                            onClick = { onEditStep(milestone) },
+                            modifier = Modifier.size(28.dp).testTag("edit_step_${milestone.id}")
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = "Edit milestone",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(top = 2.dp)
+                        // Add Step Button
+                        IconButton(
+                            onClick = { onAddStep(milestone) },
+                            modifier = Modifier.size(28.dp).testTag("add_sub_step_${milestone.id}")
                         ) {
-                            // Status Badge
-                            if (milestone.completed) {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = Color(0xFF4CAF50).copy(alpha = 0.15f)
-                                ) {
-                                    Text(
-                                        text = "Done ✓",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF4CAF50),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
-                                }
-                            } else if (isActive) {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                                ) {
-                                    Text(
-                                        text = "Active ⚡ (Task Synced)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
-                                }
-                            } else {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)
-                                ) {
-                                    Text(
-                                        text = "Waiting ⏳ (Chain)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.secondary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = "Add step to milestone",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
 
-                            if (milestone.dependencyType == "SEQUENTIAL") {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = MaterialTheme.colorScheme.tertiaryContainer
-                                ) {
-                                    Text(
-                                        text = "🔗 Chain",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        fontSize = 10.sp,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
+                        // Delete Milestone
+                        IconButton(
+                            onClick = { showConfirmDeleteMilestone = true },
+                            modifier = Modifier.size(28.dp).testTag("delete_step_${milestone.id}")
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Delete milestone",
+                                tint = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
 
-                            if (relativeDeadline != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = relativeDeadline.textColor.copy(alpha = 0.15f)
-                                ) {
-                                    Text(
-                                        text = "⏳ ${relativeDeadline.displayText}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = relativeDeadline.textColor,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
+                if (showConfirmDeleteMilestone) {
+                    AlertDialog(
+                        onDismissRequest = { showConfirmDeleteMilestone = false },
+                        title = { Text("Delete Milestone Track?") },
+                        text = { Text("Are you sure you want to delete Milestone '${milestone.title}' and all its steps?") },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    showConfirmDeleteMilestone = false
+                                    onDelete(milestone.id)
                                 }
+                            ) {
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showConfirmDeleteMilestone = false }) {
+                                Text("Cancel")
+                            }
+                        }
+                    )
+                }
+
+                // Sub-badges row
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 6.dp)
+                ) {
+                    when {
+                        isMilestoneCompleted -> {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = Color(0xFFC8E6C9)
+                            ) {
+                                Text(
+                                    text = "Completed Track ✓",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF1B5E20),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        isMilestoneActive -> {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ) {
+                                Text(
+                                    text = "Active Track ⚡",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
                             }
                         }
                     }
 
-                    // "+ Sub" button to quickly nest sub-milestone
-                    TextButton(
-                        onClick = { onAddSubMilestone(milestone) },
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Text("+ Sub", fontSize = 11.sp)
+                    if (steps.isNotEmpty()) {
+                        Text(
+                            text = "$completedStepCount of ${steps.size} Steps Done",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
-                    IconButton(
-                        onClick = { onDelete(milestone.id) },
-                        modifier = Modifier.size(28.dp)
+                    if (relativeDeadline != null) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = relativeDeadline.textColor.copy(alpha = 0.12f)
+                        ) {
+                            Text(
+                                text = relativeDeadline.displayText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = relativeDeadline.textColor,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            // Intra-Milestone Steps Scope Container
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                if (steps.isEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Delete Milestone", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = "No steps added yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                        TextButton(onClick = { onAddStep(milestone) }) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Add First Step", fontSize = 12.sp)
+                        }
+                    }
+                } else {
+                    steps.forEachIndexed { stepIdx, step ->
+                        val isStepActive = activeIds.contains(step.id)
+                        val isStepLocked = !step.completed && !isStepActive
+                        val isLastStep = stepIdx == steps.size - 1
+
+                        StepItemRow(
+                            step = step,
+                            stepNumber = stepIdx + 1,
+                            totalStepsInMilestone = steps.size,
+                            isStepActive = isStepActive,
+                            isStepLocked = isStepLocked,
+                            isLastStep = isLastStep,
+                            onToggle = onToggle,
+                            onDelete = onDelete,
+                            onMoveUp = onMoveUp,
+                            onMoveDown = onMoveDown,
+                            onEditStep = onEditStep
+                        )
                     }
                 }
             }
         }
+    }
+}
 
-        // Render child sub-milestones recursively
-        children.forEach { child ->
-            MilestoneTreeNode(
-                milestone = child,
-                allMilestones = allMilestones,
-                activeIds = activeIds,
-                depth = depth + 1,
-                onToggle = onToggle,
-                onDelete = onDelete,
-                onAddSubMilestone = onAddSubMilestone
-            )
+@Composable
+fun StepItemRow(
+    step: GoalMilestone,
+    stepNumber: Int,
+    totalStepsInMilestone: Int,
+    isStepActive: Boolean,
+    isStepLocked: Boolean,
+    isLastStep: Boolean,
+    onToggle: (GoalMilestone, Boolean) -> Unit,
+    onDelete: (Int) -> Unit,
+    onMoveUp: (GoalMilestone) -> Unit,
+    onMoveDown: (GoalMilestone) -> Unit,
+    onEditStep: (GoalMilestone) -> Unit
+) {
+    val relativeDeadline = remember(step.targetDate, step.dueTime) {
+        DeadlineUtils.formatRelativeDeadline(step.targetDate, step.dueTime)
+    }
+
+    val lineColor = when {
+        step.completed -> Color(0xFF4CAF50)
+        isStepActive -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.Top
+    ) {
+        // Step Timeline Connector Column (Left side)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .width(32.dp)
+                .fillMaxHeight()
+        ) {
+            // Step Circle Node
+            Surface(
+                shape = CircleShape,
+                color = when {
+                    step.completed -> Color(0xFF4CAF50)
+                    isStepActive -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                },
+                border = if (isStepLocked) BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline) else null,
+                contentColor = when {
+                    step.completed -> Color.White
+                    isStepActive -> MaterialTheme.colorScheme.onPrimary
+                    else -> MaterialTheme.colorScheme.outline
+                },
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .size(24.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (step.completed) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Completed",
+                            modifier = Modifier.size(13.dp)
+                        )
+                    } else if (isStepLocked) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Locked",
+                            modifier = Modifier.size(11.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "$stepNumber",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+
+            // Intra-Milestone Vertical Line Connector ONLY (never bleeds out of parent card)
+            if (!isLastStep) {
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .weight(1f)
+                        .background(lineColor)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        // Step Card Body
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = when {
+                step.completed -> Color(0xFFE8F5E9).copy(alpha = 0.5f)
+                isStepActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                else -> MaterialTheme.colorScheme.surface
+            },
+            border = BorderStroke(
+                width = if (isStepActive) 1.5.dp else 1.dp,
+                color = when {
+                    step.completed -> Color(0xFF81C784)
+                    isStepActive -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.outlineVariant
+                }
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .padding(bottom = 8.dp)
+                .alpha(if (isStepLocked) 0.65f else 1.0f)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = step.completed,
+                    onCheckedChange = { onToggle(step, it) },
+                    enabled = !isStepLocked || step.completed,
+                    modifier = Modifier.testTag("milestone_checkbox_${step.id}")
+                )
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "(${stepNumber}) Step $stepNumber:",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isStepActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = step.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isStepActive) FontWeight.Bold else FontWeight.Medium,
+                            color = when {
+                                step.completed -> MaterialTheme.colorScheme.onSurfaceVariant
+                                isStepLocked -> MaterialTheme.colorScheme.outline
+                                else -> MaterialTheme.colorScheme.onSurface
+                            },
+                            textDecoration = if (step.completed) TextDecoration.LineThrough else TextDecoration.None
+                        )
+                    }
+
+                    if (!step.description.isNullOrBlank()) {
+                        Text(
+                            text = step.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 1.dp)
+                        )
+                    }
+
+                    // Status Badges
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 4.dp)
+                    ) {
+                        when {
+                            step.completed -> {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color(0xFFC8E6C9)
+                                ) {
+                                    Text(
+                                        text = "Completed ✓",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF1B5E20),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                            isStepActive -> {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ) {
+                                    Text(
+                                        text = "Active Step 🟡",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                            else -> {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    Text(
+                                        text = "Locked",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.outline,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 10.sp,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (relativeDeadline != null) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = relativeDeadline.textColor.copy(alpha = 0.12f)
+                            ) {
+                                Text(
+                                    text = relativeDeadline.displayText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = relativeDeadline.textColor,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Action Buttons for Step
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Reorder Step Up
+                    if (stepNumber > 1) {
+                        IconButton(
+                            onClick = { onMoveUp(step) },
+                            modifier = Modifier.size(26.dp).testTag("move_up_step_${step.id}")
+                        ) {
+                            Icon(
+                                Icons.Default.ArrowUpward,
+                                contentDescription = "Move step up",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+
+                    // Reorder Step Down
+                    if (stepNumber < totalStepsInMilestone) {
+                        IconButton(
+                            onClick = { onMoveDown(step) },
+                            modifier = Modifier.size(26.dp).testTag("move_down_step_${step.id}")
+                        ) {
+                            Icon(
+                                Icons.Default.ArrowDownward,
+                                contentDescription = "Move step down",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+
+                    // Edit Step
+                    IconButton(
+                        onClick = { onEditStep(step) },
+                        modifier = Modifier.size(26.dp).testTag("edit_step_${step.id}")
+                    ) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = "Edit step",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+
+                    // Delete Step
+                    IconButton(
+                        onClick = { onDelete(step.id) },
+                        modifier = Modifier.size(26.dp).testTag("delete_step_${step.id}")
+                    ) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Delete step",
+                            tint = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -489,30 +971,24 @@ private fun getActiveMilestoneIds(milestones: List<GoalMilestone>): Set<Int> {
     val activeIds = mutableSetOf<Int>()
     val byParent = milestones.groupBy { it.parentId }
 
-    fun processGroup(parentId: Int?) {
-        val siblings = byParent[parentId]?.sortedWith(compareBy({ it.orderIndex }, { it.id })) ?: return
-        val isSequentialGroup = siblings.any { it.dependencyType == "SEQUENTIAL" }
+    // 1. Inter-Milestone (Parallel Tracks): All root milestones run in parallel
+    val rootMilestones = byParent[null]?.sortedWith(compareBy({ it.orderIndex }, { it.id })) ?: emptyList()
 
-        if (isSequentialGroup) {
-            val firstUncompleted = siblings.firstOrNull { !it.completed }
-            siblings.forEach { sib ->
-                if (sib.completed) {
-                    activeIds.add(sib.id)
-                    processGroup(sib.id)
-                } else if (sib.id == firstUncompleted?.id) {
-                    activeIds.add(sib.id)
-                    processGroup(sib.id)
-                }
+    for (milestone in rootMilestones) {
+        activeIds.add(milestone.id)
+
+        // 2. Intra-Milestone (Strict Sequential Chain): Step_n -> Step_{n+1}
+        val steps = byParent[milestone.id]?.sortedWith(compareBy({ it.orderIndex }, { it.id })) ?: emptyList()
+        var prevCompleted = true
+        for (step in steps) {
+            if (prevCompleted) {
+                activeIds.add(step.id)
             }
-        } else {
-            siblings.forEach { sib ->
-                activeIds.add(sib.id)
-                processGroup(sib.id)
+            if (!step.completed) {
+                prevCompleted = false
             }
         }
     }
-
-    processGroup(null)
     return activeIds
 }
 
@@ -599,17 +1075,31 @@ fun AddGoalDialog(
                 }
 
                 // Target Date picker
-                OutlinedTextField(
-                    value = targetDate,
-                    onValueChange = { targetDate = it },
-                    label = { Text("Target Date (YYYY-MM-DD)") },
-                    trailingIcon = {
-                        IconButton(onClick = { datePickerDialog.show() }) {
-                            Icon(Icons.Default.CalendarToday, contentDescription = "Pick Target Date")
+                Text("Target Date (Optional):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                Surface(
+                    onClick = { datePickerDialog.show() },
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth().testTag("add_goal_date_picker_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text("Target Date", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = if (targetDate.isNotBlank()) targetDate else "Select Target Date",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (targetDate.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                            )
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                        Icon(Icons.Default.CalendarToday, contentDescription = "Pick Target Date", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    }
+                }
             }
         },
         confirmButton = {
@@ -635,21 +1125,19 @@ fun AddMilestoneDialog(
     existingMilestones: List<GoalMilestone>,
     initialParent: GoalMilestone? = null,
     onDismiss: () -> Unit,
-    onConfirm: (
-        title: String,
-        description: String?,
+    onConfirmSteps: (
         parentId: Int?,
-        dependencyType: String,
+        steps: List<Pair<String, String?>>,
         targetDate: String?,
         dueTime: String?
     ) -> Unit
 ) {
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var selectedParentId by remember { mutableStateOf<Int?>(initialParent?.id) }
-    var parentExpanded by remember { mutableStateOf(false) }
+    val selectedParentId = initialParent?.id
 
-    var dependencyType by remember { mutableStateOf("PARALLEL") } // PARALLEL or SEQUENTIAL
+    var stepInputs by remember {
+        mutableStateOf(listOf(Pair("", "")))
+    }
+
     var targetDate by remember { mutableStateOf("") }
     var dueTime by remember { mutableStateOf("") }
 
@@ -678,114 +1166,293 @@ fun AddMilestoneDialog(
         )
     }
 
+    val parentMilestone = existingMilestones.find { it.id == selectedParentId }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (selectedParentId != null) "Add Sub-Milestone" else "Add Milestone") },
+        title = {
+            Text(
+                text = if (parentMilestone != null) "Add Step to '${parentMilestone.title}'" else "Create New Milestone",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Milestone Title") },
-                    modifier = Modifier.fillMaxWidth().testTag("add_milestone_title_input")
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Description") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                // Parent Milestone Dropdown
-                ExposedDropdownMenuBox(
-                    expanded = parentExpanded,
-                    onExpandedChange = { parentExpanded = !parentExpanded }
-                ) {
-                    val parentName = existingMilestones.find { it.id == selectedParentId }?.title ?: "None (Top-Level Milestone)"
-                    OutlinedTextField(
-                        value = parentName,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Parent Milestone") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = parentExpanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = parentExpanded,
-                        onDismissRequest = { parentExpanded = false }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Step / Milestone Inputs List
+                stepInputs.forEachIndexed { index, (stepTitle, stepDesc) ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
+                        shape = RoundedCornerShape(8.dp)
                     ) {
-                        DropdownMenuItem(
-                            text = { Text("None (Top-Level Milestone)") },
-                            onClick = {
-                                selectedParentId = null
-                                parentExpanded = false
-                            }
-                        )
-                        existingMilestones.forEach { m ->
-                            DropdownMenuItem(
-                                text = { Text("📌 ${m.title}") },
-                                onClick = {
-                                    selectedParentId = m.id
-                                    parentExpanded = false
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (parentMilestone == null) "Milestone ${index + 1}" else "Step ${index + 1}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                if (stepInputs.size > 1) {
+                                    IconButton(
+                                        onClick = {
+                                            stepInputs = stepInputs.toMutableList().apply { removeAt(index) }
+                                        },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Remove input", tint = MaterialTheme.colorScheme.outline)
+                                    }
                                 }
+                            }
+
+                            OutlinedTextField(
+                                value = stepTitle,
+                                onValueChange = { newTitle ->
+                                    stepInputs = stepInputs.toMutableList().apply {
+                                        this[index] = Pair(newTitle, stepDesc)
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        if (parentMilestone == null) {
+                                            if (stepInputs.size > 1) "Milestone ${index + 1} Title" else "Milestone Title"
+                                        } else {
+                                            "Step ${index + 1} Title"
+                                        }
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth().testTag("add_milestone_title_input_${index}")
+                            )
+
+                            OutlinedTextField(
+                                value = stepDesc,
+                                onValueChange = { newDesc ->
+                                    stepInputs = stepInputs.toMutableList().apply {
+                                        this[index] = Pair(stepTitle, newDesc)
+                                    }
+                                },
+                                label = { Text("Description (Optional)") },
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
                 }
 
-                // Execution Mode Choice
-                Column {
-                    Text("Execution Mode / Dependency:", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                        FilterChip(
-                            selected = dependencyType == "PARALLEL",
-                            onClick = { dependencyType = "PARALLEL" },
-                            label = { Text("Parallel") }
-                        )
-                        FilterChip(
-                            selected = dependencyType == "SEQUENTIAL",
-                            onClick = { dependencyType = "SEQUENTIAL" },
-                            label = { Text("Sequential Chain 🔗") }
-                        )
-                    }
+                // Add Item Button
+                OutlinedButton(
+                    onClick = {
+                        stepInputs = stepInputs + Pair("", "")
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("add_another_step_button")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        if (parentMilestone == null) "Add Another Milestone" else "Add Next Step (Step ${stepInputs.size + 1})"
+                    )
                 }
 
                 // Deadline inputs
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = targetDate,
-                        onValueChange = { targetDate = it },
-                        label = { Text("Target Date") },
-                        placeholder = { Text("YYYY-MM-DD") },
-                        trailingIcon = {
-                            IconButton(onClick = { datePickerDialog.show() }) {
-                                Icon(Icons.Default.CalendarToday, contentDescription = "Pick Date")
+                    Surface(
+                        onClick = { datePickerDialog.show() },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.weight(1f).testTag("milestone_date_picker_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text("Target Date", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = if (targetDate.isNotBlank()) targetDate else "Select Date",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (targetDate.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                                )
                             }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = dueTime,
-                        onValueChange = { dueTime = it },
-                        label = { Text("Time (Optional)") },
-                        placeholder = { Text("23:59") },
-                        trailingIcon = {
-                            IconButton(onClick = { timePickerDialog.show() }) {
-                                Icon(Icons.Default.Schedule, contentDescription = "Pick Time")
+                            Icon(Icons.Default.CalendarToday, contentDescription = "Pick Date", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Surface(
+                        onClick = { timePickerDialog.show() },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.weight(1f).testTag("milestone_time_picker_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text("Time (Optional)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = if (dueTime.isNotBlank()) dueTime else "Select Time",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (dueTime.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                                )
                             }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
+                            Icon(Icons.Default.Schedule, contentDescription = "Pick Time", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onConfirmSteps(
+                        selectedParentId,
+                        stepInputs,
+                        targetDate.ifBlank { null },
+                        dueTime.ifBlank { null }
+                    )
+                },
+                enabled = stepInputs.any { it.first.isNotBlank() },
+                modifier = Modifier.testTag("confirm_add_milestone_button")
+            ) {
+                Text(
+                    if (parentMilestone == null) {
+                        if (stepInputs.size > 1) "Create ${stepInputs.size} Milestones" else "Create Milestone"
+                    } else {
+                        if (stepInputs.size > 1) "Save ${stepInputs.size} Steps" else "Add Step"
+                    }
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
 
-                TextButton(
-                    onClick = {
-                        targetDate = DeadlineUtils.getTodayISO()
-                        dueTime = "23:59"
-                    },
-                    modifier = Modifier.align(Alignment.End)
-                ) {
-                    Text("⚡ Set to Today (23:59)", fontSize = 12.sp)
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditStepDialog(
+    milestone: GoalMilestone,
+    onDismiss: () -> Unit,
+    onConfirm: (title: String, description: String?, targetDate: String?, dueTime: String?) -> Unit
+) {
+    var title by remember { mutableStateOf(milestone.title) }
+    var description by remember { mutableStateOf(milestone.description ?: "") }
+    var targetDate by remember { mutableStateOf(milestone.targetDate ?: "") }
+    var dueTime by remember { mutableStateOf(milestone.dueTime ?: "") }
+
+    val context = LocalContext.current
+    val calendar = Calendar.getInstance()
+
+    val datePickerDialog = DatePickerDialog(
+        context,
+        { _, year, month, dayOfMonth ->
+            targetDate = String.format("%04d-%02d-%02d", year, month + 1, dayOfMonth)
+        },
+        calendar.get(Calendar.YEAR),
+        calendar.get(Calendar.MONTH),
+        calendar.get(Calendar.DAY_OF_MONTH)
+    )
+
+    val timePickerDialog = TimePickerDialog(
+        context,
+        { _, hourOfDay, minute ->
+            dueTime = String.format("%02d:%02d", hourOfDay, minute)
+        },
+        calendar.get(Calendar.HOUR_OF_DAY),
+        calendar.get(Calendar.MINUTE),
+        true
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Edit Step",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Step Title") },
+                    modifier = Modifier.fillMaxWidth().testTag("edit_step_title_input")
+                )
+
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Description (Optional)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Deadline inputs
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        onClick = { datePickerDialog.show() },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.weight(1f).testTag("edit_step_date_picker_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text("Target Date", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = if (targetDate.isNotBlank()) targetDate else "Select Date",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (targetDate.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                                )
+                            }
+                            Icon(Icons.Default.CalendarToday, contentDescription = "Pick Date", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+
+                    Surface(
+                        onClick = { timePickerDialog.show() },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.weight(1f).testTag("edit_step_time_picker_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text("Time (Optional)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = if (dueTime.isNotBlank()) dueTime else "Select Time",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (dueTime.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                                )
+                            }
+                            Icon(Icons.Default.Schedule, contentDescription = "Pick Time", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
             }
         },
@@ -795,16 +1462,14 @@ fun AddMilestoneDialog(
                     onConfirm(
                         title,
                         description.ifBlank { null },
-                        selectedParentId,
-                        dependencyType,
                         targetDate.ifBlank { null },
                         dueTime.ifBlank { null }
                     )
                 },
                 enabled = title.isNotBlank(),
-                modifier = Modifier.testTag("confirm_add_milestone_button")
+                modifier = Modifier.testTag("confirm_edit_step_button")
             ) {
-                Text("Add Milestone")
+                Text("Save Changes")
             }
         },
         dismissButton = {

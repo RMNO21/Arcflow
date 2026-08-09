@@ -172,7 +172,7 @@ data class GoalMilestone(
     val completed: Boolean = false,
     @ColumnInfo(name = "completed_at") val completedAt: String? = null,
     @ColumnInfo(name = "task_id") val taskId: Int? = null,
-    @ColumnInfo(name = "dependency_type") val dependencyType: String = "PARALLEL", // "PARALLEL" or "SEQUENTIAL"
+    @ColumnInfo(name = "dependency_type") val dependencyType: String = "SEQUENTIAL", // "PARALLEL" or "SEQUENTIAL"
     @ColumnInfo(name = "order_index") val orderIndex: Int = 0,
     @ColumnInfo(name = "created_at") val createdAt: String
 )

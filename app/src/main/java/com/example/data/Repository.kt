@@ -69,6 +69,7 @@ class AppRepository(private val db: AppDatabase) {
     suspend fun deleteGoal(id: Int) = goalDao.deleteGoalById(id)
 
     fun getMilestonesForGoal(goalId: Int): Flow<List<GoalMilestone>> = goalDao.getMilestonesForGoal(goalId)
+    suspend fun getMilestonesList(goalId: Int): List<GoalMilestone> = goalDao.getMilestonesList(goalId)
     suspend fun insertMilestone(milestone: GoalMilestone, userId: Int): Long {
         val milestoneIdLong = goalDao.insertMilestone(milestone)
         val milestoneId = milestoneIdLong.toInt()
@@ -78,6 +79,51 @@ class AppRepository(private val db: AppDatabase) {
 
     suspend fun updateMilestone(milestone: GoalMilestone, userId: Int) {
         goalDao.updateMilestone(milestone)
+        recalculateGoalProgressAndSync(milestone.goalId, userId)
+    }
+
+    suspend fun updateStepDetails(
+        milestone: GoalMilestone,
+        title: String,
+        description: String?,
+        targetDate: String?,
+        dueTime: String?,
+        userId: Int
+    ) {
+        val updated = milestone.copy(
+            title = title,
+            description = description,
+            targetDate = targetDate,
+            dueTime = dueTime
+        )
+        goalDao.updateMilestone(updated)
+        recalculateGoalProgressAndSync(milestone.goalId, userId)
+    }
+
+    suspend fun moveStep(
+        milestone: GoalMilestone,
+        directionUp: Boolean,
+        userId: Int
+    ) {
+        val allMilestones = goalDao.getMilestonesList(milestone.goalId)
+        val siblings = allMilestones.filter { it.parentId == milestone.parentId }
+            .sortedWith(compareBy({ it.orderIndex }, { it.id }))
+
+        val currentIndex = siblings.indexOfFirst { it.id == milestone.id }
+        if (currentIndex == -1) return
+
+        val targetIndex = if (directionUp) currentIndex - 1 else currentIndex + 1
+        if (targetIndex < 0 || targetIndex >= siblings.size) return
+
+        val mutableSiblings = siblings.toMutableList()
+        val temp = mutableSiblings[currentIndex]
+        mutableSiblings[currentIndex] = mutableSiblings[targetIndex]
+        mutableSiblings[targetIndex] = temp
+
+        mutableSiblings.forEachIndexed { idx, item ->
+            goalDao.updateMilestone(item.copy(orderIndex = idx))
+        }
+
         recalculateGoalProgressAndSync(milestone.goalId, userId)
     }
 
@@ -101,6 +147,20 @@ class AppRepository(private val db: AppDatabase) {
             completedAt = if (completed) todayStr else null
         )
         goalDao.updateMilestone(updated)
+
+        // If toggling a parent milestone, toggle all child steps to match
+        if (milestone.parentId == null) {
+            val children = goalDao.getMilestonesList(milestone.goalId).filter { it.parentId == milestone.id }
+            children.forEach { child ->
+                goalDao.updateMilestone(
+                    child.copy(
+                        completed = completed,
+                        completedAt = if (completed) todayStr else null
+                    )
+                )
+            }
+        }
+
         recalculateGoalProgressAndSync(milestone.goalId, userId)
     }
 
@@ -120,17 +180,22 @@ class AppRepository(private val db: AppDatabase) {
             val children = byParentMap[m.id]
             if (!children.isNullOrEmpty() && children.all { it.completed } && !m.completed) {
                 goalDao.updateMilestone(m.copy(completed = true, completedAt = todayStr))
+            } else if (!children.isNullOrEmpty() && children.any { !it.completed } && m.completed) {
+                goalDao.updateMilestone(m.copy(completed = false, completedAt = null))
             }
         }
 
         val refreshedMilestones = goalDao.getMilestonesList(goalId)
         val activeMilestoneIds = computeActiveMilestoneIds(refreshedMilestones)
+        val byParentMapRefreshed = refreshedMilestones.groupBy { it.parentId }
 
         refreshedMilestones.forEach { m ->
-            val isActive = activeMilestoneIds.contains(m.id)
+            val isStep = m.parentId != null
+            val hasChildren = !byParentMapRefreshed[m.id].isNullOrEmpty()
+            val isActiveStep = isStep && activeMilestoneIds.contains(m.id) && !hasChildren
             val linkedTask = m.taskId?.let { taskDao.getTaskById(it) } ?: taskDao.getTaskByMilestoneId(m.id)
 
-            if (isActive && !m.completed) {
+            if (isStep && isActiveStep && !m.completed) {
                 // Should have an active task in Tasks list
                 if (linkedTask == null) {
                     val newTask = Task(
@@ -159,55 +224,71 @@ class AppRepository(private val db: AppDatabase) {
                     )
                     taskDao.updateTask(updatedTask)
                 }
-            } else if (!isActive && !m.completed) {
-                // Inactive in sequential chain -> remove task if exists
+            } else if ((!isStep || !isActiveStep) && !m.completed) {
+                // Inactive step or root milestone -> remove task if exists
                 if (linkedTask != null) {
                     taskDao.deleteTaskById(linkedTask.id)
                     goalDao.updateMilestone(m.copy(taskId = null))
                 }
             } else if (m.completed) {
-                // Sync completed status to task
-                if (linkedTask != null && linkedTask.status != "DONE") {
-                    taskDao.updateTask(linkedTask.copy(status = "DONE", completedAt = m.completedAt ?: todayStr))
+                if (isStep) {
+                    // Sync completed status to task
+                    if (linkedTask != null && linkedTask.status != "DONE") {
+                        taskDao.updateTask(linkedTask.copy(status = "DONE", completedAt = m.completedAt ?: todayStr))
+                    }
+                } else {
+                    // Root milestone completed -> remove task if any existed
+                    if (linkedTask != null) {
+                        taskDao.deleteTaskById(linkedTask.id)
+                        goalDao.updateMilestone(m.copy(taskId = null))
+                    }
                 }
             }
         }
 
         val finalMilestones = goalDao.getMilestonesList(goalId)
-        val completedCount = finalMilestones.count { it.completed }
-        val progress = (completedCount.toFloat() / finalMilestones.size * 100).toInt()
+        val leaves = finalMilestones.filter { m -> finalMilestones.none { it.parentId == m.id } }
+        val completedLeaves = leaves.count { it.completed }
+        val progress = if (leaves.isNotEmpty()) {
+            (completedLeaves.toFloat() / leaves.size * 100).toInt()
+        } else {
+            (finalMilestones.count { it.completed }.toFloat() / finalMilestones.size * 100).toInt()
+        }
         val newStatus = if (progress == 100) "ACHIEVED" else "ACTIVE"
         goalDao.updateGoal(goal.copy(progress = progress, status = newStatus))
+    }
+
+    suspend fun syncAllGoals(userId: Int) {
+        val goals = goalDao.getGoalsList(userId)
+        goals.forEach { goal ->
+            recalculateGoalProgressAndSync(goal.id, userId)
+        }
     }
 
     private fun computeActiveMilestoneIds(allMilestones: List<GoalMilestone>): Set<Int> {
         val activeIds = mutableSetOf<Int>()
         val byParent = allMilestones.groupBy { it.parentId }
 
-        fun processGroup(parentId: Int?) {
-            val siblings = byParent[parentId]?.sortedWith(compareBy({ it.orderIndex }, { it.id })) ?: return
-            val isSequentialGroup = siblings.any { it.dependencyType == "SEQUENTIAL" }
+        // 1. Inter-Milestone (Parallel Tracks):
+        // Milestones (parentId == null) run in parallel. Zero execution dependency on one another.
+        val rootMilestones = byParent[null]?.sortedWith(compareBy({ it.orderIndex }, { it.id })) ?: emptyList()
 
-            if (isSequentialGroup) {
-                val firstUncompleted = siblings.firstOrNull { !it.completed }
-                siblings.forEach { sib ->
-                    if (sib.completed) {
-                        activeIds.add(sib.id)
-                        processGroup(sib.id)
-                    } else if (sib.id == firstUncompleted?.id) {
-                        activeIds.add(sib.id)
-                        processGroup(sib.id)
-                    }
+        for (milestone in rootMilestones) {
+            activeIds.add(milestone.id)
+
+            // 2. Intra-Milestone (Strict Sequential Chain):
+            // Steps inside a Milestone form a linear chain (Step_n -> Step_{n+1}).
+            val steps = byParent[milestone.id]?.sortedWith(compareBy({ it.orderIndex }, { it.id })) ?: emptyList()
+            var prevCompleted = true
+            for (step in steps) {
+                if (prevCompleted) {
+                    activeIds.add(step.id)
                 }
-            } else {
-                siblings.forEach { sib ->
-                    activeIds.add(sib.id)
-                    processGroup(sib.id)
+                if (!step.completed) {
+                    prevCompleted = false
                 }
             }
         }
-
-        processGroup(null)
         return activeIds
     }
 
