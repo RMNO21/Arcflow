@@ -62,52 +62,26 @@ class AppRepository(private val db: AppDatabase) {
     fun getGoals(userId: Int): Flow<List<Goal>> = goalDao.getGoals(userId)
     suspend fun getGoalById(id: Int): Goal? = goalDao.getGoalById(id)
     suspend fun insertGoal(goal: Goal): Long = goalDao.insertGoal(goal)
-    suspend fun updateGoal(goal: Goal) = goalDao.updateGoal(goal)
+    suspend fun updateGoal(goal: Goal) {
+        goalDao.updateGoal(goal)
+        recalculateGoalProgressAndSync(goal.id, goal.userId)
+    }
     suspend fun deleteGoal(id: Int) = goalDao.deleteGoalById(id)
 
     fun getMilestonesForGoal(goalId: Int): Flow<List<GoalMilestone>> = goalDao.getMilestonesForGoal(goalId)
     suspend fun insertMilestone(milestone: GoalMilestone, userId: Int): Long {
-        val todayStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
         val milestoneIdLong = goalDao.insertMilestone(milestone)
         val milestoneId = milestoneIdLong.toInt()
-        
-        // Auto-register corresponding task in Tasks list
-        val newTask = Task(
-            userId = userId,
-            title = milestone.title,
-            description = milestone.description,
-            status = if (milestone.completed) "DONE" else "TODO",
-            goalId = milestone.goalId,
-            milestoneId = milestoneId,
-            category = "WORK",
-            createdAt = todayStr,
-            completedAt = if (milestone.completed) todayStr else null
-        )
-        val taskId = taskDao.insertTask(newTask).toInt()
-        val updatedMilestone = milestone.copy(id = milestoneId, taskId = taskId)
-        goalDao.updateMilestone(updatedMilestone)
-
-        recalculateGoalProgress(milestone.goalId)
+        recalculateGoalProgressAndSync(milestone.goalId, userId)
         return milestoneIdLong
     }
 
-    suspend fun updateMilestone(milestone: GoalMilestone) {
+    suspend fun updateMilestone(milestone: GoalMilestone, userId: Int) {
         goalDao.updateMilestone(milestone)
-        // Sync with linked task
-        val linkedTask = milestone.taskId?.let { taskDao.getTaskById(it) } 
-            ?: taskDao.getTaskByMilestoneId(milestone.id)
-        if (linkedTask != null) {
-            val todayStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
-            val updatedTask = linkedTask.copy(
-                status = if (milestone.completed) "DONE" else "TODO",
-                completedAt = if (milestone.completed) todayStr else null
-            )
-            taskDao.updateTask(updatedTask)
-        }
-        recalculateGoalProgress(milestone.goalId)
+        recalculateGoalProgressAndSync(milestone.goalId, userId)
     }
 
-    suspend fun deleteMilestone(milestoneId: Int, goalId: Int) {
+    suspend fun deleteMilestone(milestoneId: Int, goalId: Int, userId: Int) {
         val milestone = goalDao.getMilestoneById(milestoneId)
         if (milestone != null) {
             val linkedTask = milestone.taskId?.let { taskDao.getTaskById(it) }
@@ -117,46 +91,124 @@ class AppRepository(private val db: AppDatabase) {
             }
         }
         goalDao.deleteMilestoneById(milestoneId)
-        recalculateGoalProgress(goalId)
+        recalculateGoalProgressAndSync(goalId, userId)
     }
 
-    suspend fun toggleMilestone(milestone: GoalMilestone, completed: Boolean) {
+    suspend fun toggleMilestone(milestone: GoalMilestone, completed: Boolean, userId: Int) {
         val todayStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
         val updated = milestone.copy(
             completed = completed,
             completedAt = if (completed) todayStr else null
         )
         goalDao.updateMilestone(updated)
-        
-        // Sync with linked task
-        val linkedTask = milestone.taskId?.let { taskDao.getTaskById(it) }
-            ?: taskDao.getTaskByMilestoneId(milestone.id)
-        if (linkedTask != null) {
-            val updatedTask = linkedTask.copy(
-                status = if (completed) "DONE" else "TODO",
-                completedAt = if (completed) todayStr else null
-            )
-            taskDao.updateTask(updatedTask)
-        }
-
-        recalculateGoalProgress(milestone.goalId)
+        recalculateGoalProgressAndSync(milestone.goalId, userId)
     }
 
-    private suspend fun recalculateGoalProgress(goalId: Int) {
-        val milestones = goalDao.getMilestonesList(goalId)
+    suspend fun recalculateGoalProgressAndSync(goalId: Int, userId: Int) {
         val goal = goalDao.getGoalById(goalId) ?: return
+        val milestones = goalDao.getMilestonesList(goalId)
+        val todayStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
 
         if (milestones.isEmpty()) {
             goalDao.updateGoal(goal.copy(progress = 0, status = "ACTIVE"))
             return
         }
 
-        val completedCount = milestones.count { it.completed }
-        val progress = (completedCount.toFloat() / milestones.size * 100).toInt()
-        
-        // Auto-achieve if progress is 100%, set back to ACTIVE if progress is less than 100%
-        val updatedStatus = if (progress == 100) "ACHIEVED" else "ACTIVE"
-        goalDao.updateGoal(goal.copy(progress = progress, status = updatedStatus))
+        // Auto-complete parent milestones if all their children are completed
+        val byParentMap = milestones.groupBy { it.parentId }
+        milestones.forEach { m ->
+            val children = byParentMap[m.id]
+            if (!children.isNullOrEmpty() && children.all { it.completed } && !m.completed) {
+                goalDao.updateMilestone(m.copy(completed = true, completedAt = todayStr))
+            }
+        }
+
+        val refreshedMilestones = goalDao.getMilestonesList(goalId)
+        val activeMilestoneIds = computeActiveMilestoneIds(refreshedMilestones)
+
+        refreshedMilestones.forEach { m ->
+            val isActive = activeMilestoneIds.contains(m.id)
+            val linkedTask = m.taskId?.let { taskDao.getTaskById(it) } ?: taskDao.getTaskByMilestoneId(m.id)
+
+            if (isActive && !m.completed) {
+                // Should have an active task in Tasks list
+                if (linkedTask == null) {
+                    val newTask = Task(
+                        userId = userId,
+                        title = m.title,
+                        description = m.description,
+                        status = "TODO",
+                        dueDate = m.targetDate,
+                        dueTime = m.dueTime,
+                        goalId = goal.id,
+                        milestoneId = m.id,
+                        category = goal.category,
+                        createdAt = todayStr
+                    )
+                    val newTaskId = taskDao.insertTask(newTask).toInt()
+                    goalDao.updateMilestone(m.copy(taskId = newTaskId))
+                } else {
+                    // Sync attributes
+                    val updatedTask = linkedTask.copy(
+                        title = m.title,
+                        description = m.description,
+                        dueDate = m.targetDate,
+                        dueTime = m.dueTime,
+                        category = goal.category,
+                        status = if (linkedTask.status == "DONE") "TODO" else linkedTask.status
+                    )
+                    taskDao.updateTask(updatedTask)
+                }
+            } else if (!isActive && !m.completed) {
+                // Inactive in sequential chain -> remove task if exists
+                if (linkedTask != null) {
+                    taskDao.deleteTaskById(linkedTask.id)
+                    goalDao.updateMilestone(m.copy(taskId = null))
+                }
+            } else if (m.completed) {
+                // Sync completed status to task
+                if (linkedTask != null && linkedTask.status != "DONE") {
+                    taskDao.updateTask(linkedTask.copy(status = "DONE", completedAt = m.completedAt ?: todayStr))
+                }
+            }
+        }
+
+        val finalMilestones = goalDao.getMilestonesList(goalId)
+        val completedCount = finalMilestones.count { it.completed }
+        val progress = (completedCount.toFloat() / finalMilestones.size * 100).toInt()
+        val newStatus = if (progress == 100) "ACHIEVED" else "ACTIVE"
+        goalDao.updateGoal(goal.copy(progress = progress, status = newStatus))
+    }
+
+    private fun computeActiveMilestoneIds(allMilestones: List<GoalMilestone>): Set<Int> {
+        val activeIds = mutableSetOf<Int>()
+        val byParent = allMilestones.groupBy { it.parentId }
+
+        fun processGroup(parentId: Int?) {
+            val siblings = byParent[parentId]?.sortedWith(compareBy({ it.orderIndex }, { it.id })) ?: return
+            val isSequentialGroup = siblings.any { it.dependencyType == "SEQUENTIAL" }
+
+            if (isSequentialGroup) {
+                val firstUncompleted = siblings.firstOrNull { !it.completed }
+                siblings.forEach { sib ->
+                    if (sib.completed) {
+                        activeIds.add(sib.id)
+                        processGroup(sib.id)
+                    } else if (sib.id == firstUncompleted?.id) {
+                        activeIds.add(sib.id)
+                        processGroup(sib.id)
+                    }
+                }
+            } else {
+                siblings.forEach { sib ->
+                    activeIds.add(sib.id)
+                    processGroup(sib.id)
+                }
+            }
+        }
+
+        processGroup(null)
+        return activeIds
     }
 
     // --- Task operations ---
@@ -177,7 +229,7 @@ class AppRepository(private val db: AppDatabase) {
                         completedAt = if (isCompleted) todayStr else null
                     )
                     goalDao.updateMilestone(updatedMilestone)
-                    recalculateGoalProgress(milestone.goalId)
+                    recalculateGoalProgressAndSync(milestone.goalId, task.userId)
                 }
             }
         }

@@ -1,5 +1,7 @@
 package com.example.ui
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import androidx.compose.animation.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -16,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -26,6 +29,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.Goal
 import com.example.data.Habit
 import com.example.data.Task
+import java.util.Calendar
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -36,13 +41,16 @@ fun TasksScreen(viewModel: MainViewModel) {
     val taskTimers by viewModel.taskTimers.collectAsState()
     val userCategories by viewModel.userCategories.collectAsState()
 
-    var statusFilter by remember { mutableStateOf("Uncompleted") }
+    var statusFilter by remember { mutableStateOf("Active") }
     var showAddTaskDialog by remember { mutableStateOf(false) }
     var taskToEdit by remember { mutableStateOf<Task?>(null) }
 
     val filteredTasks = tasks.filter { task ->
+        val deadlineInfo = DeadlineUtils.formatRelativeDeadline(task.dueDate, task.dueTime)
+        val isOverdue = deadlineInfo?.isOverdue == true
         when (statusFilter) {
-            "Uncompleted" -> task.status != "DONE"
+            "Active" -> task.status != "DONE" && !isOverdue
+            "Overdue" -> task.status != "DONE" && isOverdue
             "Completed" -> task.status == "DONE"
             else -> true
         }
@@ -79,7 +87,7 @@ fun TasksScreen(viewModel: MainViewModel) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                val filters = listOf("Uncompleted", "Completed", "All")
+                val filters = listOf("Active", "Overdue", "Completed", "All")
                 items(filters) { filter ->
                     FilterChip(
                         selected = statusFilter == filter,
@@ -320,13 +328,23 @@ fun TaskCardItem(
                             }
                         }
 
-                        if (!task.dueDate.isNullOrBlank()) {
-                            Text(
-                                text = "📅 ${task.dueDate}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        val relativeDeadline = remember(task.dueDate, task.dueTime) {
+                            DeadlineUtils.formatRelativeDeadline(task.dueDate, task.dueTime)
+                        }
+                        if (relativeDeadline != null) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = relativeDeadline.textColor.copy(alpha = 0.15f)
+                            ) {
+                                Text(
+                                    text = "⏳ ${relativeDeadline.displayText}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    color = relativeDeadline.textColor,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -704,18 +722,70 @@ fun AddTaskDialog(
                             }
                             if (deadlineEnabled) {
                                 Spacer(modifier = Modifier.height(4.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Quick Select:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    FilterChip(
+                                        selected = dueDateText == DeadlineUtils.getTodayISO() && dueTimeText == "23:59",
+                                        onClick = {
+                                            dueDateText = DeadlineUtils.getTodayISO()
+                                            dueTimeText = "23:59"
+                                        },
+                                        label = { Text("Today (23:59)", fontSize = 11.sp) },
+                                        modifier = Modifier.testTag("today_quick_select")
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(4.dp))
+                                val context = LocalContext.current
+                                val calendar = Calendar.getInstance()
+                                val datePickerDialog = remember {
+                                    DatePickerDialog(
+                                        context,
+                                        { _, year, month, dayOfMonth ->
+                                            dueDateText = String.format(Locale.getDefault(), "%04d-%02d-%02d", year, month + 1, dayOfMonth)
+                                        },
+                                        calendar.get(Calendar.YEAR),
+                                        calendar.get(Calendar.MONTH),
+                                        calendar.get(Calendar.DAY_OF_MONTH)
+                                    )
+                                }
+                                val timePickerDialog = remember {
+                                    TimePickerDialog(
+                                        context,
+                                        { _, hourOfDay, minute ->
+                                            dueTimeText = String.format(Locale.getDefault(), "%02d:%02d", hourOfDay, minute)
+                                        },
+                                        23, 59, true
+                                    )
+                                }
+
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedTextField(
                                         value = dueDateText,
                                         onValueChange = { dueDateText = it },
-                                        label = { Text("Date (YYYY-MM-DD)") },
-                                        placeholder = { Text("2026-08-10") },
+                                        label = { Text("Date") },
+                                        placeholder = { Text("YYYY-MM-DD") },
+                                        trailingIcon = {
+                                            IconButton(onClick = { datePickerDialog.show() }) {
+                                                Icon(Icons.Default.CalendarToday, contentDescription = "Pick Date")
+                                            }
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                     OutlinedTextField(
                                         value = dueTimeText,
                                         onValueChange = { dueTimeText = it },
-                                        label = { Text("Time (HH:MM)") },
+                                        label = { Text("Time") },
+                                        placeholder = { Text("23:59") },
+                                        trailingIcon = {
+                                            IconButton(onClick = { timePickerDialog.show() }) {
+                                                Icon(Icons.Default.Schedule, contentDescription = "Pick Time")
+                                            }
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -1016,18 +1086,69 @@ fun EditTaskDialog(
                             }
                             if (deadlineEnabled) {
                                 Spacer(modifier = Modifier.height(4.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Quick Select:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    FilterChip(
+                                        selected = dueDateText == DeadlineUtils.getTodayISO() && dueTimeText == "23:59",
+                                        onClick = {
+                                            dueDateText = DeadlineUtils.getTodayISO()
+                                            dueTimeText = "23:59"
+                                        },
+                                        label = { Text("Today (23:59)", fontSize = 11.sp) }
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(4.dp))
+                                val context = LocalContext.current
+                                val calendar = Calendar.getInstance()
+                                val datePickerDialog = remember {
+                                    DatePickerDialog(
+                                        context,
+                                        { _, year, month, dayOfMonth ->
+                                            dueDateText = String.format(Locale.getDefault(), "%04d-%02d-%02d", year, month + 1, dayOfMonth)
+                                        },
+                                        calendar.get(Calendar.YEAR),
+                                        calendar.get(Calendar.MONTH),
+                                        calendar.get(Calendar.DAY_OF_MONTH)
+                                    )
+                                }
+                                val timePickerDialog = remember {
+                                    TimePickerDialog(
+                                        context,
+                                        { _, hourOfDay, minute ->
+                                            dueTimeText = String.format(Locale.getDefault(), "%02d:%02d", hourOfDay, minute)
+                                        },
+                                        23, 59, true
+                                    )
+                                }
+
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedTextField(
                                         value = dueDateText,
                                         onValueChange = { dueDateText = it },
-                                        label = { Text("Date (YYYY-MM-DD)") },
-                                        placeholder = { Text("2026-08-10") },
+                                        label = { Text("Date") },
+                                        placeholder = { Text("YYYY-MM-DD") },
+                                        trailingIcon = {
+                                            IconButton(onClick = { datePickerDialog.show() }) {
+                                                Icon(Icons.Default.CalendarToday, contentDescription = "Pick Date")
+                                            }
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                     OutlinedTextField(
                                         value = dueTimeText,
                                         onValueChange = { dueTimeText = it },
-                                        label = { Text("Time (HH:MM)") },
+                                        label = { Text("Time") },
+                                        placeholder = { Text("23:59") },
+                                        trailingIcon = {
+                                            IconButton(onClick = { timePickerDialog.show() }) {
+                                                Icon(Icons.Default.Schedule, contentDescription = "Pick Time")
+                                            }
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }

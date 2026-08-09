@@ -420,7 +420,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Goal Actions ---
-    fun addGoal(title: String, description: String?, type: String, targetDate: String?, color: String) {
+    fun addGoal(title: String, description: String?, type: String, category: String = "Others", targetDate: String?, color: String) {
         val user = currentUser.value ?: return
         viewModelScope.launch {
             if (title.isBlank()) {
@@ -432,6 +432,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 title = title,
                 description = description,
                 type = type,
+                category = if (category.isBlank()) "Others" else category,
                 targetDate = targetDate,
                 color = color,
                 createdAt = getTodayISO()
@@ -442,6 +443,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateGoal(goal: Goal) {
+        val user = currentUser.value ?: return
         viewModelScope.launch {
             repository.updateGoal(goal)
             showToast("Goal updated")
@@ -457,7 +459,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun getMilestonesForGoal(goalId: Int): Flow<List<GoalMilestone>> = repository.getMilestonesForGoal(goalId)
 
-    fun addMilestone(goalId: Int, title: String, description: String?, targetDate: String?) {
+    fun addMilestone(
+        goalId: Int,
+        title: String,
+        description: String?,
+        parentId: Int? = null,
+        dependencyType: String = "PARALLEL",
+        targetDate: String? = null,
+        dueTime: String? = null,
+        orderIndex: Int = 0
+    ) {
         val user = currentUser.value ?: return
         viewModelScope.launch {
             if (title.isBlank()) {
@@ -466,11 +477,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val milestone = GoalMilestone(
                 goalId = goalId,
+                parentId = parentId,
                 title = title,
                 description = description,
                 targetDate = targetDate,
+                dueTime = dueTime,
                 completed = false,
                 completedAt = null,
+                dependencyType = dependencyType,
+                orderIndex = orderIndex,
                 createdAt = getTodayISO()
             )
             repository.insertMilestone(milestone, user.id)
@@ -479,16 +494,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleMilestone(milestone: GoalMilestone, completed: Boolean) {
+        val user = currentUser.value ?: return
         viewModelScope.launch {
-            repository.toggleMilestone(milestone, completed)
+            repository.toggleMilestone(milestone, completed, user.id)
             showToast(if (completed) "Milestone completed!" else "Milestone unchecked")
         }
     }
 
     fun deleteMilestone(milestoneId: Int, goalId: Int) {
+        val user = currentUser.value ?: return
         viewModelScope.launch {
-            repository.deleteMilestone(milestoneId, goalId)
-            showToast("Milestone removed")
+            repository.deleteMilestone(milestoneId, goalId, user.id)
+            showToast("Milestone deleted")
         }
     }
 

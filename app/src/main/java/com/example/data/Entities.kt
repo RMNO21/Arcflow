@@ -141,6 +141,7 @@ data class Goal(
     val title: String,
     val description: String?,
     val type: String = "SHORT_TERM", // SHORT_TERM, LONG_TERM
+    val category: String = "Others", // HEALTH, MIND, WORK, SOCIAL, FINANCE, OTHERS
     @ColumnInfo(name = "target_date") val targetDate: String?,
     val status: String = "ACTIVE", // ACTIVE, ACHIEVED, ABANDONED
     val progress: Int = 0, // 0-100
@@ -163,12 +164,16 @@ data class Goal(
 data class GoalMilestone(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     @ColumnInfo(name = "goal_id") val goalId: Int,
+    @ColumnInfo(name = "parent_id") val parentId: Int? = null,
     val title: String,
     val description: String?,
     @ColumnInfo(name = "target_date") val targetDate: String?,
+    @ColumnInfo(name = "due_time") val dueTime: String? = null,
     val completed: Boolean = false,
     @ColumnInfo(name = "completed_at") val completedAt: String? = null,
     @ColumnInfo(name = "task_id") val taskId: Int? = null,
+    @ColumnInfo(name = "dependency_type") val dependencyType: String = "PARALLEL", // "PARALLEL" or "SEQUENTIAL"
+    @ColumnInfo(name = "order_index") val orderIndex: Int = 0,
     @ColumnInfo(name = "created_at") val createdAt: String
 )
 
