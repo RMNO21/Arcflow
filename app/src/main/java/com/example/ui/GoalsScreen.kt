@@ -1134,6 +1134,10 @@ fun AddMilestoneDialog(
 ) {
     val selectedParentId = initialParent?.id
 
+    val existingSiblingsCount = remember(existingMilestones, selectedParentId) {
+        existingMilestones.count { it.parentId == selectedParentId }
+    }
+
     var stepInputs by remember {
         mutableStateOf(listOf(Pair("", "")))
     }
@@ -1184,6 +1188,7 @@ fun AddMilestoneDialog(
             ) {
                 // Step / Milestone Inputs List
                 stepInputs.forEachIndexed { index, (stepTitle, stepDesc) ->
+                    val itemNumber = existingSiblingsCount + index + 1
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
@@ -1196,7 +1201,7 @@ fun AddMilestoneDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (parentMilestone == null) "Milestone ${index + 1}" else "Step ${index + 1}",
+                                    text = if (parentMilestone == null) "Milestone $itemNumber" else "Step $itemNumber",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -1223,9 +1228,9 @@ fun AddMilestoneDialog(
                                 label = {
                                     Text(
                                         if (parentMilestone == null) {
-                                            if (stepInputs.size > 1) "Milestone ${index + 1} Title" else "Milestone Title"
+                                            if (stepInputs.size > 1 || existingSiblingsCount > 0) "Milestone $itemNumber Title" else "Milestone Title"
                                         } else {
-                                            "Step ${index + 1} Title"
+                                            "Step $itemNumber Title"
                                         }
                                     )
                                 },
@@ -1247,6 +1252,7 @@ fun AddMilestoneDialog(
                 }
 
                 // Add Item Button
+                val nextNumber = existingSiblingsCount + stepInputs.size + 1
                 OutlinedButton(
                     onClick = {
                         stepInputs = stepInputs + Pair("", "")
@@ -1256,7 +1262,7 @@ fun AddMilestoneDialog(
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        if (parentMilestone == null) "Add Another Milestone" else "Add Next Step (Step ${stepInputs.size + 1})"
+                        if (parentMilestone == null) "Add Another Milestone (Milestone $nextNumber)" else "Add Next Step (Step $nextNumber)"
                     )
                 }
 
