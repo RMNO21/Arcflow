@@ -20,9 +20,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.R
 import com.example.data.*
 import com.example.ui.theme.*
 import java.text.SimpleDateFormat
@@ -123,14 +125,14 @@ fun AuthScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
-            imageVector = Icons.Default.Psychology,
-            contentDescription = "Cognitive Co-Pilot",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(72.dp)
+            painter = painterResource(id = R.drawable.ic_arcflow_logo),
+            contentDescription = "Arcflow",
+            tint = Color.Unspecified,
+            modifier = Modifier.size(76.dp)
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = "COGNITIVE CO-PILOT",
+            text = "ARCFLOW",
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Black,
             letterSpacing = 1.5.sp,
@@ -208,7 +210,7 @@ fun AuthScreen(
                     onClick = { isRegistering = !isRegistering },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (isRegistering) "Already have a profile? Login" else "New to Co-Pilot? Register")
+                    Text(if (isRegistering) "Already have a profile? Login" else "New to Arcflow? Register")
                 }
             }
         }

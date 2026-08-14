@@ -182,18 +182,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         
         // Auto-login a default user for friction-free local experience
         viewModelScope.launch {
-            val defaultUsername = "copilot_user"
+            val defaultUsername = "arcflow_user"
             var user = repository.getUserByUsername(defaultUsername)
             if (user == null) {
-                val todayStr = getTodayISO()
-                val newUser = User(
-                    username = defaultUsername,
-                    passwordHash = "local_bypass",
-                    displayName = "Co-Pilot Pro",
-                    createdAt = todayStr
-                )
-                val newId = repository.registerUser(newUser)
-                user = newUser.copy(id = newId.toInt())
+                // Check if previous user exists to migrate or create new
+                val oldUser = repository.getUserByUsername("copilot_user")
+                if (oldUser != null) {
+                    val updated = oldUser.copy(displayName = "Arcflow")
+                    repository.updateUser(updated)
+                    user = updated
+                } else {
+                    val todayStr = getTodayISO()
+                    val newUser = User(
+                        username = defaultUsername,
+                        passwordHash = "local_bypass",
+                        displayName = "Arcflow",
+                        createdAt = todayStr
+                    )
+                    val newId = repository.registerUser(newUser)
+                    user = newUser.copy(id = newId.toInt())
+                }
+            } else if (user.displayName == "Co-Pilot Pro") {
+                val updated = user.copy(displayName = "Arcflow")
+                repository.updateUser(updated)
+                user = updated
             }
             _currentUser.value = user
             user?.let { repository.syncAllGoals(it.id) }

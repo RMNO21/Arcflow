@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Co-Pilot"
+rootProject.name = "Arcflow"
 
 include(":app")

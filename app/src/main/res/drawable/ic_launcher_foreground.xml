@@ -1,8 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/img_app_icon_1784162174776"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Adaptive Safe-Zone Scaling Group (Comfortable margin from edges) -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.62"
+        android:scaleY="0.62"
+        android:translateX="0"
+        android:translateY="2">
+
+        <!-- Modern Checkbox Square (Navy/Slate) with opening for the growth arrow -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#253858"
+            android:strokeWidth="7.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M 52,29 L 36,29 C 30.5,29 26,33.5 26,39 L 26,73 C 26,78.5 30.5,83 36,83 L 72,83 C 77.5,83 82,78.5 82,73 L 82,53" />
+
+        <!-- Emerald Green Checkmark Stem -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#22C55E"
+            android:strokeWidth="8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M 37,56 L 48,67 L 78,37" />
+
+        <!-- Perfectly Symmetric 45° Progress Arrowhead -->
+        <path
+            android:fillColor="#22C55E"
+            android:strokeColor="#22C55E"
+            android:strokeWidth="1.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M 90,25 L 71,28.5 L 80.5,34.5 L 86.5,44 Z" />
+    </group>
+</vector>

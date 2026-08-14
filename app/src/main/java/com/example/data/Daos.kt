@@ -19,6 +19,9 @@ interface UserDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertUser(user: User): Long
 
+    @Update
+    suspend fun updateUser(user: User)
+
     // Session Management
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSession(session: Session)

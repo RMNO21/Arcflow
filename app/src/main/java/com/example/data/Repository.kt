@@ -20,6 +20,7 @@ class AppRepository(private val db: AppDatabase) {
     suspend fun getUserByUsername(username: String): User? = userDao.getUserByUsername(username)
     suspend fun getUserById(id: Int): User? = userDao.getUserById(id)
     suspend fun registerUser(user: User): Long = userDao.insertUser(user)
+    suspend fun updateUser(user: User) = userDao.updateUser(user)
 
     // --- Session operations ---
     suspend fun insertSession(session: Session) = userDao.insertSession(session)

@@ -1,6 +1,6 @@
 {
-  "name": "Co-Pilot",
-  "description": "Personal productivity and habits co-pilot app.",
+  "name": "Arcflow",
+  "description": "Personal productivity, habits, and goal progression system.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
