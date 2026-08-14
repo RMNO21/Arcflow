@@ -74,19 +74,15 @@ fun MainScreen(viewModel: MainViewModel) {
                 .padding(innerPadding)
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                ProfileHeaderRow()
-
-                Box(modifier = Modifier.weight(1f)) {
-                    when (activeTab) {
-                        AppTab.OVERVIEW -> OverviewScreen(viewModel)
-                        AppTab.HABITS -> HabitsScreen(viewModel)
-                        AppTab.TASKS -> TasksScreen(viewModel)
-                        AppTab.GOALS -> GoalsScreen(viewModel)
-                        AppTab.SCHEDULE -> ScheduleTab(viewModel)
-                        AppTab.JOURNAL -> JournalScreen(viewModel)
-                        AppTab.ANALYTICS -> AnalyticsScreen(viewModel)
-                    }
+            Box(modifier = Modifier.fillMaxSize()) {
+                when (activeTab) {
+                    AppTab.OVERVIEW -> OverviewScreen(viewModel)
+                    AppTab.HABITS -> HabitsScreen(viewModel)
+                    AppTab.TASKS -> TasksScreen(viewModel)
+                    AppTab.GOALS -> GoalsScreen(viewModel)
+                    AppTab.SCHEDULE -> ScheduleTab(viewModel)
+                    AppTab.JOURNAL -> JournalScreen(viewModel)
+                    AppTab.ANALYTICS -> AnalyticsScreen(viewModel)
                 }
             }
 
@@ -103,56 +99,6 @@ fun MainScreen(viewModel: MainViewModel) {
                 ) {
                     Text(msg)
                 }
-            }
-        }
-    }
-}
-
-@Composable
-fun ProfileHeaderRow() {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.secondary
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "CP",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = "Co-Pilot",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Productivity & Wellness",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }
@@ -720,7 +666,7 @@ fun EnergyLoggingDialog(viewModel: MainViewModel, onDismiss: () -> Unit) {
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Context (e.g., Post-lunch crash, Coffee peak)") },
+                    label = { Text("Context Notes (Optional)") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )

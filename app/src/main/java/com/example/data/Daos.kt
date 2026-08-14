@@ -65,6 +65,22 @@ interface HabitDao {
 
     @Query("DELETE FROM habit_logs WHERE id = :id")
     suspend fun deleteHabitLogById(id: Int)
+
+    // Habit Day Offs
+    @Query("SELECT * FROM habit_day_offs WHERE user_id = :userId ORDER BY date DESC")
+    fun getAllDayOffs(userId: Int): Flow<List<HabitDayOff>>
+
+    @Query("SELECT * FROM habit_day_offs WHERE user_id = :userId AND date = :date")
+    suspend fun getDayOffsForDate(userId: Int, date: String): List<HabitDayOff>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDayOff(dayOff: HabitDayOff): Long
+
+    @Query("DELETE FROM habit_day_offs WHERE id = :id")
+    suspend fun deleteDayOffById(id: Int)
+
+    @Query("DELETE FROM habit_day_offs WHERE user_id = :userId AND date = :date")
+    suspend fun deleteDayOffsForDate(userId: Int, date: String)
 }
 
 @Dao
@@ -118,6 +134,12 @@ interface GoalDao {
     @Query("DELETE FROM goal_milestones WHERE id = :id")
     suspend fun deleteMilestoneById(id: Int)
 
+    @Query("DELETE FROM goal_milestones WHERE goal_id = :goalId")
+    suspend fun deleteMilestonesByGoalId(goalId: Int)
+
+    @Query("DELETE FROM goal_milestones WHERE parent_id = :parentId")
+    suspend fun deleteMilestonesByParentId(parentId: Int)
+
     @Query("SELECT * FROM goal_milestones WHERE id = :id LIMIT 1")
     suspend fun getMilestoneById(id: Int): GoalMilestone?
 }
@@ -141,6 +163,15 @@ interface TaskDao {
 
     @Query("DELETE FROM tasks WHERE id = :id")
     suspend fun deleteTaskById(id: Int)
+
+    @Query("DELETE FROM tasks WHERE goal_id = :goalId")
+    suspend fun deleteTasksByGoalId(goalId: Int)
+
+    @Query("DELETE FROM tasks WHERE milestone_id = :milestoneId")
+    suspend fun deleteTasksByMilestoneId(milestoneId: Int)
+
+    @Query("DELETE FROM tasks WHERE milestone_id IN (:milestoneIds)")
+    suspend fun deleteTasksByMilestoneIds(milestoneIds: List<Int>)
 }
 
 @Dao

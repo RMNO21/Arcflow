@@ -100,6 +100,30 @@ data class HabitLog(
 )
 
 @Entity(
+    tableName = "habit_day_offs",
+    indices = [
+        Index(value = ["user_id", "date", "habit_id"]),
+        Index(value = ["user_id", "date"])
+    ],
+    foreignKeys = [
+        ForeignKey(
+            entity = User::class,
+            parentColumns = ["id"],
+            childColumns = ["user_id"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class HabitDayOff(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    @ColumnInfo(name = "user_id") val userId: Int,
+    @ColumnInfo(name = "habit_id") val habitId: Int? = null, // null means all habits
+    val date: String, // YYYY-MM-DD
+    val excuse: String, // Reason / excuse for taking day off
+    @ColumnInfo(name = "created_at") val createdAt: String
+)
+
+@Entity(
     tableName = "biopsych_metrics",
     indices = [Index(value = ["user_id", "date"], unique = true)],
     foreignKeys = [
@@ -165,11 +189,13 @@ data class GoalMilestone(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     @ColumnInfo(name = "goal_id") val goalId: Int,
     @ColumnInfo(name = "parent_id") val parentId: Int? = null,
+    @ColumnInfo(name = "depends_on_milestone_id") val dependsOnMilestoneId: Int? = null,
     val title: String,
     val description: String?,
     @ColumnInfo(name = "target_date") val targetDate: String?,
     @ColumnInfo(name = "due_time") val dueTime: String? = null,
     val completed: Boolean = false,
+    val status: String = "IN_PROGRESS", // "IN_PROGRESS", "NOT_STARTED", "PAUSED", "COMPLETED"
     @ColumnInfo(name = "completed_at") val completedAt: String? = null,
     @ColumnInfo(name = "task_id") val taskId: Int? = null,
     @ColumnInfo(name = "dependency_type") val dependencyType: String = "SEQUENTIAL", // "PARALLEL" or "SEQUENTIAL"

@@ -42,7 +42,9 @@ object ShamsiCalendar {
     fun gregorianToShamsi(gy: Int, gm: Int, gd: Int): ShamsiDate {
         val g_d_m = intArrayOf(0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
         val gy2 = if (gm > 2) gy else gy - 1
-        val days = 365 * gy + (gy2 + 3) / 4 - (gy2 + 99) / 100 + (gy2 + 399) / 400 - 80 + gd + g_d_m[gm - 1]
+        val gyOffset = gy - 1600
+        val gy2Offset = gy2 - 1600
+        val days = 365 * gyOffset + (gy2Offset + 3) / 4 - (gy2Offset + 99) / 100 + (gy2Offset + 399) / 400 - 80 + gd + g_d_m[gm - 1]
         var jy = 979 + 33 * (days / 12053) + 4 * ((days % 12053) / 1461)
         var sal_a = (days % 12053) % 1461
         if (sal_a >= 366) {
@@ -67,6 +69,46 @@ object ShamsiCalendar {
         }
     }
 
+    fun getPersianDayOfWeekFa(dateStr: String): String {
+        return try {
+            val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            val date = sdf.parse(dateStr) ?: return ""
+            val cal = java.util.Calendar.getInstance().apply { time = date }
+            when (cal.get(java.util.Calendar.DAY_OF_WEEK)) {
+                java.util.Calendar.SATURDAY -> "شنبه"
+                java.util.Calendar.SUNDAY -> "یکشنبه"
+                java.util.Calendar.MONDAY -> "دوشنبه"
+                java.util.Calendar.TUESDAY -> "سه‌شنبه"
+                java.util.Calendar.WEDNESDAY -> "چهارشنبه"
+                java.util.Calendar.THURSDAY -> "پنجشنبه"
+                java.util.Calendar.FRIDAY -> "جمعه"
+                else -> ""
+            }
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    fun getPersianDayOfWeekEn(dateStr: String): String {
+        return try {
+            val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            val date = sdf.parse(dateStr) ?: return ""
+            val cal = java.util.Calendar.getInstance().apply { time = date }
+            when (cal.get(java.util.Calendar.DAY_OF_WEEK)) {
+                java.util.Calendar.SATURDAY -> "Shanbe"
+                java.util.Calendar.SUNDAY -> "Yekshanbe"
+                java.util.Calendar.MONDAY -> "Doshanbe"
+                java.util.Calendar.TUESDAY -> "Seshanbe"
+                java.util.Calendar.WEDNESDAY -> "Chaharshanbe"
+                java.util.Calendar.THURSDAY -> "Panjshanbe"
+                java.util.Calendar.FRIDAY -> "Jomea"
+                else -> ""
+            }
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
     fun formatShamsiShort(dateStr: String): String {
         val sd = gregorianToShamsi(dateStr) ?: return ""
         return "${sd.day} ${shamsiMonthName(sd.month)}"
@@ -74,6 +116,13 @@ object ShamsiCalendar {
 
     fun formatShamsiFull(dateStr: String): String {
         val sd = gregorianToShamsi(dateStr) ?: return ""
-        return "${sd.day} ${shamsiMonthName(sd.month)}"
+        return "${sd.day} ${shamsiMonthName(sd.month)} ${sd.year}"
+    }
+
+    fun formatShamsiWithDay(dateStr: String): String {
+        val sd = gregorianToShamsi(dateStr) ?: return ""
+        val dayEn = getPersianDayOfWeekEn(dateStr).lowercase()
+        val monthNameEn = shamsiMonthName(sd.month).lowercase()
+        return "$dayEn ${sd.day} $monthNameEn"
     }
 }

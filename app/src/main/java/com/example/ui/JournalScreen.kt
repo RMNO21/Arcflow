@@ -240,7 +240,6 @@ fun JournalScreen(viewModel: MainViewModel) {
                                 value = gratitude,
                                 onValueChange = { gratitude = it },
                                 label = { Text("What am I happy, glad, or grateful for today...") },
-                                placeholder = { Text("e.g. Good coffee, smooth meeting, supportive friend") },
                                 maxLines = 2,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -251,7 +250,6 @@ fun JournalScreen(viewModel: MainViewModel) {
                                 value = worries,
                                 onValueChange = { worries = it },
                                 label = { Text("What am I worried about regarding tomorrow/future...") },
-                                placeholder = { Text("e.g. Upcoming deadline, presentation, tight schedule") },
                                 maxLines = 2,
                                 modifier = Modifier
                                     .fillMaxWidth()

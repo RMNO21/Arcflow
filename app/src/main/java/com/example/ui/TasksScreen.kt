@@ -258,9 +258,10 @@ fun TaskCardItem(
                     )
 
                     // Compact Subtitle indicators
-                    Row(
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.padding(top = 2.dp)
                     ) {
                         // Category Badge
@@ -272,6 +273,8 @@ fun TaskCardItem(
                                 text = task.category,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 10.sp,
+                                softWrap = false,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }
@@ -293,6 +296,8 @@ fun TaskCardItem(
                                 color = priorityColor,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.sp,
+                                softWrap = false,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }
@@ -308,6 +313,7 @@ fun TaskCardItem(
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
@@ -323,6 +329,7 @@ fun TaskCardItem(
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
@@ -343,6 +350,8 @@ fun TaskCardItem(
                                     fontSize = 10.sp,
                                     color = relativeDeadline.textColor,
                                     fontWeight = FontWeight.Bold,
+                                    softWrap = false,
+                                    maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
                             }

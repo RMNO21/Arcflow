@@ -1,6 +1,9 @@
 package com.example.ui
 
+import android.app.DatePickerDialog
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -15,26 +18,35 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.Habit
+import com.example.data.HabitDayOff
+import java.util.Calendar
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HabitsScreen(viewModel: MainViewModel) {
     val habits by viewModel.habits.collectAsState(initial = emptyList())
     val habitLogs by viewModel.habitLogs.collectAsState(initial = emptyList())
+    val dayOffs by viewModel.dayOffs.collectAsState(initial = emptyList())
     val streaks by viewModel.streaks.collectAsState(initial = emptyList())
     val userCategories by viewModel.userCategories.collectAsState()
 
     val todayStr = viewModel.getTodayISO()
     val todayLogs = habitLogs.filter { it.date == todayStr }
 
+    val globalDayOffToday = dayOffs.find { it.date == todayStr && it.habitId == null }
+
     var showAddDialog by remember { mutableStateOf(false) }
     var showManageCategoriesDialog by remember { mutableStateOf(false) }
+    var showDayOffDialog by remember { mutableStateOf(false) }
+    var selectedHabitForDayOff by remember { mutableStateOf<Habit?>(null) }
     var habitToEdit by remember { mutableStateOf<Habit?>(null) }
     var habitToDelete by remember { mutableStateOf<Habit?>(null) }
 
@@ -73,22 +85,99 @@ fun HabitsScreen(viewModel: MainViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                OutlinedButton(
-                    onClick = { showManageCategoriesDialog = true },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("manage_categories_button")
-                ) {
-                    Icon(
-                        Icons.Default.Category,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Categories", fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            selectedHabitForDayOff = null
+                            showDayOffDialog = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        colors = if (globalDayOffToday != null) ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
+                        ) else ButtonDefaults.outlinedButtonColors(),
+                        modifier = Modifier.testTag("set_day_off_button")
+                    ) {
+                        Icon(
+                            Icons.Default.BeachAccess,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = if (globalDayOffToday != null) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(if (globalDayOffToday != null) "🌴 Day Off Active" else "🌴 Day Off", fontSize = 12.sp)
+                    }
+
+                    OutlinedButton(
+                        onClick = { showManageCategoriesDialog = true },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("manage_categories_button")
+                    ) {
+                        Icon(
+                            Icons.Default.Category,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Categories", fontSize = 12.sp)
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+
+            // Global Day Off Banner if active today
+            if (globalDayOffToday != null) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.BeachAccess,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "🌴 Today is an Excused Day Off",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                                Text(
+                                    text = "Excuse: \"${globalDayOffToday.excuse}\" — Streaks are safe! Checking in still adds +1 to your streak.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { viewModel.deleteDayOff(globalDayOffToday.id) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Cancel Day Off",
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+                }
+            }
 
             // Sort habits: Unchecked habits on top, checked habits at bottom for today
             val sortedHabits = remember(habits, todayLogs) {
@@ -128,6 +217,9 @@ fun HabitsScreen(viewModel: MainViewModel) {
                     items(sortedHabits, key = { it.id }) { habit ->
                         val isLoggedToday = todayLogs.any { it.habitId == habit.id }
                         val habitStreak = streaks.find { it.habitId == habit.id }
+                        val habitSpecificDayOff = dayOffs.find { it.date == todayStr && it.habitId == habit.id }
+                        val hasDayOffToday = globalDayOffToday != null || habitSpecificDayOff != null
+                        val dayOffExcuse = habitSpecificDayOff?.excuse ?: globalDayOffToday?.excuse
 
                         Card(
                             modifier = Modifier
@@ -156,13 +248,17 @@ fun HabitsScreen(viewModel: MainViewModel) {
                                 Spacer(modifier = Modifier.width(12.dp))
 
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         Text(
                                             text = habit.name,
                                             style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
-                                        Spacer(modifier = Modifier.width(8.dp))
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
                                             color = MaterialTheme.colorScheme.surfaceVariant
@@ -171,7 +267,9 @@ fun HabitsScreen(viewModel: MainViewModel) {
                                                 text = habit.category,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }
@@ -182,6 +280,32 @@ fun HabitsScreen(viewModel: MainViewModel) {
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                    }
+
+                                    if (hasDayOffToday && dayOffExcuse != null) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.BeachAccess,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.tertiary,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = "Day Off: $dayOffExcuse",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                            }
+                                        }
                                     }
 
                                     Spacer(modifier = Modifier.height(4.dp))
@@ -203,6 +327,18 @@ fun HabitsScreen(viewModel: MainViewModel) {
                                 }
 
                                 Row {
+                                    IconButton(
+                                        onClick = {
+                                            selectedHabitForDayOff = habit
+                                            showDayOffDialog = true
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.BeachAccess,
+                                            contentDescription = "Set Day Off for Habit",
+                                            tint = if (hasDayOffToday) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline
+                                        )
+                                    }
                                     IconButton(onClick = { habitToEdit = habit }) {
                                         Icon(
                                             imageVector = Icons.Default.Edit,
@@ -273,6 +409,22 @@ fun HabitsScreen(viewModel: MainViewModel) {
         )
     }
 
+    if (showDayOffDialog) {
+        DayOffDialog(
+            habits = habits,
+            existingDayOffs = dayOffs,
+            initialHabit = selectedHabitForDayOff,
+            onDismiss = { showDayOffDialog = false },
+            onSetDayOff = { date, excuse, habitId ->
+                viewModel.setDayOff(date, excuse, habitId)
+                showDayOffDialog = false
+            },
+            onDeleteDayOff = { id ->
+                viewModel.deleteDayOff(id)
+            }
+        )
+    }
+
     habitToEdit?.let { habit ->
         EditHabitDialog(
             habit = habit,
@@ -284,6 +436,203 @@ fun HabitsScreen(viewModel: MainViewModel) {
             }
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DayOffDialog(
+    habits: List<Habit>,
+    existingDayOffs: List<HabitDayOff>,
+    initialHabit: Habit? = null,
+    onDismiss: () -> Unit,
+    onSetDayOff: (date: String, excuse: String, habitId: Int?) -> Unit,
+    onDeleteDayOff: (Int) -> Unit
+) {
+    val context = LocalContext.current
+    val calendar = Calendar.getInstance()
+
+    val todayStr = remember {
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        sdf.format(calendar.time)
+    }
+
+    var selectedDate by remember { mutableStateOf(todayStr) }
+    var excuse by remember { mutableStateOf("") }
+    var selectedHabitId by remember { mutableStateOf<Int?>(initialHabit?.id) }
+    var habitDropdownExpanded by remember { mutableStateOf(false) }
+
+    val datePickerDialog = remember {
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                selectedDate = String.format(Locale.getDefault(), "%04d-%02d-%02d", year, month + 1, dayOfMonth)
+            },
+            calendar.get(Calendar.YEAR),
+            calendar.get(Calendar.MONTH),
+            calendar.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    val quickExcuses = listOf("Feeling unwell / Sick", "Traveling", "Family emergency", "Rest / Recovery", "Busy with exams")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.BeachAccess,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (initialHabit != null) "Day Off for ${initialHabit.name}" else "Set Habit Day Off",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Setting a Day Off protects your habit streaks so missed days won't reset your progress. You can still check in on a Day Off to gain streak credit!",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                // Date Picker
+                Surface(
+                    onClick = { datePickerDialog.show() },
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth().testTag("day_off_date_picker")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text("Date for Day Off", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = if (selectedDate == todayStr) "$selectedDate (Today)" else selectedDate,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Icon(Icons.Default.CalendarToday, contentDescription = "Pick Date", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                // Scope: All Habits or Specific
+                ExposedDropdownMenuBox(
+                    expanded = habitDropdownExpanded,
+                    onExpandedChange = { habitDropdownExpanded = !habitDropdownExpanded }
+                ) {
+                    val habitName = habits.find { it.id == selectedHabitId }?.name ?: "All Habits (Global)"
+                    OutlinedTextField(
+                        value = habitName,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Applies To") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = habitDropdownExpanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = habitDropdownExpanded,
+                        onDismissRequest = { habitDropdownExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("All Habits (Global Day Off)") },
+                            onClick = {
+                                selectedHabitId = null
+                                habitDropdownExpanded = false
+                            }
+                        )
+                        habits.forEach { h ->
+                            DropdownMenuItem(
+                                text = { Text(h.name) },
+                                onClick = {
+                                    selectedHabitId = h.id
+                                    habitDropdownExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Excuse Input (Mandatory)
+                OutlinedTextField(
+                    value = excuse,
+                    onValueChange = { excuse = it },
+                    label = { Text("Excuse / Reason (Required)") },
+                    placeholder = { Text("Reason for day off") },
+                    modifier = Modifier.fillMaxWidth().testTag("day_off_excuse_input")
+                )
+
+                // Quick Excuse Chips
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(quickExcuses) { suggestion ->
+                        SuggestionChip(
+                            onClick = { excuse = suggestion },
+                            label = { Text(suggestion, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                // List existing scheduled day offs
+                if (existingDayOffs.isNotEmpty()) {
+                    Divider()
+                    Text("Scheduled Day Offs:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        existingDayOffs.take(3).forEach { dayOff ->
+                            val targetLabel = habits.find { it.id == dayOff.habitId }?.name ?: "All Habits"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("${dayOff.date} • $targetLabel", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    Text("\"${dayOff.excuse}\"", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                IconButton(
+                                    onClick = { onDeleteDayOff(dayOff.id) },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Day Off", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSetDayOff(selectedDate, excuse, selectedHabitId) },
+                enabled = excuse.isNotBlank(),
+                modifier = Modifier.testTag("confirm_set_day_off_button")
+            ) {
+                Text("Confirm Day Off")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -338,7 +687,7 @@ fun ManageCategoriesDialog(
                     OutlinedTextField(
                         value = newCategoryText,
                         onValueChange = { newCategoryText = it },
-                        placeholder = { Text("e.g. Creative, Family") },
+                        placeholder = { Text("Category name") },
                         label = { Text("New Category") },
                         singleLine = true,
                         modifier = Modifier

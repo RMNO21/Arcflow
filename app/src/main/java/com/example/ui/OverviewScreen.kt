@@ -46,8 +46,11 @@ fun OverviewScreen(viewModel: MainViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Header Greeting Card
+        // 1. Header Date Card
         item {
+            val gregorianDateBold = remember(todayStr) { viewModel.formatDateWithDay(todayStr) }
+            val persianDateStr = remember(todayStr) { ShamsiCalendar.formatShamsiWithDay(todayStr) }
+
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -63,18 +66,20 @@ fun OverviewScreen(viewModel: MainViewModel) {
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Quick Look",
-                            style = MaterialTheme.typography.labelLarge,
+                            text = "Today",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Hello, ${user?.displayName ?: "Co-Pilot"}",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                            text = gregorianDateBold,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = viewModel.formatDate(todayStr),
+                            text = persianDateStr,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -86,8 +91,8 @@ fun OverviewScreen(viewModel: MainViewModel) {
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Default.Dashboard,
-                                contentDescription = "Overview",
+                                imageVector = Icons.Default.CalendarToday,
+                                contentDescription = "Today",
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }

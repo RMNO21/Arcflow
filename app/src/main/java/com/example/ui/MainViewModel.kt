@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.roundToInt
@@ -30,6 +31,13 @@ sealed class AiAnalysisState {
     data class Error(val message: String) : AiAnalysisState()
 }
 
+sealed class AiPlanState {
+    object Idle : AiPlanState()
+    object Loading : AiPlanState()
+    data class Success(val goalTitle: String, val milestoneCount: Int, val stepCount: Int) : AiPlanState()
+    data class Error(val message: String) : AiPlanState()
+}
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository: AppRepository
 
@@ -52,6 +60,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // AI Analysis State
     private val _aiAnalysisState = MutableStateFlow<AiAnalysisState>(AiAnalysisState.Idle)
     val aiAnalysisState: StateFlow<AiAnalysisState> = _aiAnalysisState.asStateFlow()
+
+    // AI Goal Planning State
+    private val _aiGoalPlanState = MutableStateFlow<AiPlanState>(AiPlanState.Idle)
+    val aiGoalPlanState: StateFlow<AiPlanState> = _aiGoalPlanState.asStateFlow()
+
+    fun clearAiGoalPlanState() {
+        _aiGoalPlanState.value = AiPlanState.Idle
+    }
 
     // User Custom Gemini API Key & Language State
     private val prefs = application.getSharedPreferences("copilot_prefs", android.content.Context.MODE_PRIVATE)
@@ -249,10 +265,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         else repository.getAllEnergyLogs(user.id)
     }
 
-    // Streaks calculation derived from habits & logs
-    val streaks: Flow<List<StreakInfo>> = combine(habits, habitLogs) { habitList, logsList ->
+    val dayOffs: Flow<List<HabitDayOff>> = currentUser.flatMapLatest { user ->
+        if (user == null) flowOf(emptyList())
+        else repository.getAllDayOffs(user.id)
+    }
+
+    // Streaks calculation derived from habits, logs & excused day offs
+    val streaks: Flow<List<StreakInfo>> = combine(habits, habitLogs, dayOffs) { habitList, logsList, dayOffList ->
         habitList.map { habit ->
-            calculateStreak(habit, logsList.filter { it.habitId == habit.id })
+            calculateStreak(habit, logsList.filter { it.habitId == habit.id }, dayOffList)
         }
     }
 
@@ -401,6 +422,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // --- Habit Day Off Actions ---
+    fun setDayOff(date: String, excuse: String, habitId: Int? = null) {
+        val user = currentUser.value ?: return
+        if (excuse.isBlank()) {
+            showToast("Please provide a reason or excuse for the day off")
+            return
+        }
+        viewModelScope.launch {
+            val dayOff = HabitDayOff(
+                userId = user.id,
+                habitId = habitId,
+                date = date,
+                excuse = excuse.trim(),
+                createdAt = getTodayISO()
+            )
+            repository.insertDayOff(dayOff)
+            showToast("🌴 Day off set for $date")
+        }
+    }
+
+    fun deleteDayOff(dayOffId: Int) {
+        viewModelScope.launch {
+            repository.deleteDayOffById(dayOffId)
+            showToast("Day off removed")
+        }
+    }
+
+    fun deleteDayOffForDate(date: String) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.deleteDayOffsForDate(user.id, date)
+            showToast("Day off removed for $date")
+        }
+    }
+
     // --- Metric Actions ---
     fun saveMetric(chronotype: Int, sleepQuality: Int, sleepHours: Double, fatigue: Int, notes: String?, date: String) {
         val user = currentUser.value ?: return
@@ -451,6 +507,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun editGoal(
+        goalId: Int,
+        title: String,
+        description: String?,
+        category: String,
+        targetDate: String?
+    ) {
+        val user = currentUser.value ?: return
+        if (title.isBlank()) {
+            showToast("Goal title is required")
+            return
+        }
+        viewModelScope.launch {
+            val existing = repository.getGoalById(goalId) ?: return@launch
+            val updated = existing.copy(
+                title = title.trim(),
+                description = description?.takeIf { it.isNotBlank() },
+                category = if (category.isBlank()) "Others" else category,
+                targetDate = targetDate?.takeIf { it.isNotBlank() }
+            )
+            repository.updateGoal(updated)
+            showToast("Goal '${updated.title}' updated")
+        }
+    }
+
     fun deleteGoal(goalId: Int) {
         viewModelScope.launch {
             repository.deleteGoal(goalId)
@@ -465,6 +546,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         title: String,
         description: String?,
         parentId: Int? = null,
+        dependsOnMilestoneId: Int? = null,
+        status: String = if (dependsOnMilestoneId != null) "NOT_STARTED" else "IN_PROGRESS",
         dependencyType: String = "SEQUENTIAL",
         targetDate: String? = null,
         dueTime: String? = null,
@@ -479,11 +562,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val milestone = GoalMilestone(
                 goalId = goalId,
                 parentId = parentId,
-                title = title,
-                description = description,
+                dependsOnMilestoneId = dependsOnMilestoneId,
+                title = title.trim(),
+                description = description?.takeIf { it.isNotBlank() },
                 targetDate = targetDate,
                 dueTime = dueTime,
                 completed = false,
+                status = status,
                 completedAt = null,
                 dependencyType = "SEQUENTIAL",
                 orderIndex = orderIndex,
@@ -498,6 +583,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         goalId: Int,
         parentId: Int?,
         steps: List<Pair<String, String?>>,
+        dependsOnMilestoneId: Int? = null,
         targetDate: String? = null,
         dueTime: String? = null
     ) {
@@ -512,15 +598,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val existing = repository.getMilestonesList(goalId)
             val siblingCount = existing.count { it.parentId == parentId }
 
+            // If creating root milestones and dependsOnMilestoneId is set:
+            val initialStatus = if (parentId == null && dependsOnMilestoneId != null) "NOT_STARTED" else "IN_PROGRESS"
+
             validSteps.forEachIndexed { idx, step ->
                 val milestone = GoalMilestone(
                     goalId = goalId,
                     parentId = parentId,
+                    dependsOnMilestoneId = if (parentId == null) dependsOnMilestoneId else null,
                     title = step.first.trim(),
                     description = step.second?.takeIf { it.isNotBlank() },
                     targetDate = targetDate,
                     dueTime = dueTime,
                     completed = false,
+                    status = initialStatus,
                     completedAt = null,
                     dependencyType = "SEQUENTIAL",
                     orderIndex = siblingCount + idx,
@@ -528,7 +619,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 repository.insertMilestone(milestone, user.id)
             }
-            showToast("Added ${validSteps.size} step(s)")
+            showToast("Added ${validSteps.size} item(s)")
         }
     }
 
@@ -537,7 +628,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         title: String,
         description: String?,
         targetDate: String?,
-        dueTime: String?
+        dueTime: String?,
+        dependsOnMilestoneId: Int? = milestone.dependsOnMilestoneId,
+        status: String = milestone.status
     ) {
         val user = currentUser.value ?: return
         viewModelScope.launch {
@@ -547,10 +640,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 description = description?.takeIf { it.isNotBlank() },
                 targetDate = targetDate,
                 dueTime = dueTime,
-                userId = user.id
+                userId = user.id,
+                dependsOnMilestoneId = dependsOnMilestoneId,
+                status = status
             )
-            showToast("Step updated")
+            showToast("Updated successfully")
         }
+    }
+
+    fun setMilestoneStatus(milestone: GoalMilestone, newStatus: String) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.setMilestoneStatus(milestone.id, newStatus, user.id)
+            val toastText = when (newStatus) {
+                "IN_PROGRESS" -> "▶ Milestone started / active"
+                "PAUSED" -> "⏸ Milestone paused (steps hidden from Tasks)"
+                "NOT_STARTED" -> "⏳ Milestone set to not started"
+                "COMPLETED" -> "✓ Milestone completed"
+                else -> "Milestone status updated"
+            }
+            showToast(toastText)
+        }
+    }
+
+    fun startMilestone(milestone: GoalMilestone) {
+        setMilestoneStatus(milestone, "IN_PROGRESS")
+    }
+
+    fun pauseMilestone(milestone: GoalMilestone) {
+        setMilestoneStatus(milestone, "PAUSED")
+    }
+
+    fun resumeMilestone(milestone: GoalMilestone) {
+        setMilestoneStatus(milestone, "IN_PROGRESS")
     }
 
     fun moveStepUp(milestone: GoalMilestone) {
@@ -1019,7 +1141,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     $structureInstructions
                 """.trimIndent()
 
-                val apiKey = _userGeminiApiKey.value.trim()
+                val apiKey = getEffectiveGeminiApiKey()
                 if (apiKey.isBlank()) {
                     _aiAnalysisState.value = AiAnalysisState.Error("Please enter your Gemini API Key in the setup section above to generate AI insights.")
                     return@launch
@@ -1029,17 +1151,295 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     contents = listOf(GeminiContent(parts = listOf(GeminiPart(text = prompt))))
                 )
 
-                val response = RetrofitClient.service.generateContent(apiKey, request)
+                val response = callGeminiWithFallback(apiKey, request)
                 val resultText = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
                 if (!resultText.isNullOrBlank()) {
                     _aiAnalysisState.value = AiAnalysisState.Success(resultText)
                 } else {
-                    _aiAnalysisState.value = AiAnalysisState.Error("Check network connection")
+                    _aiAnalysisState.value = AiAnalysisState.Error("Received empty response from Gemini API.")
                 }
             } catch (e: Exception) {
-                _aiAnalysisState.value = AiAnalysisState.Error("Check network connection")
+                val errorMsg = formatGeminiErrorMessage(e)
+                _aiAnalysisState.value = AiAnalysisState.Error(errorMsg)
             }
         }
+    }
+
+    private suspend fun callGeminiWithFallback(apiKey: String, request: GeminiRequest): GeminiResponse {
+        val models = listOf("gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite-preview")
+        var lastException: Exception? = null
+
+        for ((index, model) in models.withIndex()) {
+            try {
+                return RetrofitClient.service.generateContent(model = model, apiKey = apiKey, request = request)
+            } catch (e: HttpException) {
+                lastException = e
+                val code = e.code()
+                // If temporary server capacity (503), rate limit (429), or gateway issue (502/504), retry with next model
+                if (code == 503 || code == 429 || code == 502 || code == 504 || code == 500) {
+                    if (index < models.size - 1) {
+                        kotlinx.coroutines.delay(1000L * (index + 1))
+                        continue
+                    }
+                }
+                throw e
+            } catch (e: java.net.SocketTimeoutException) {
+                lastException = e
+                if (index < models.size - 1) {
+                    kotlinx.coroutines.delay(1000L)
+                    continue
+                }
+                throw e
+            } catch (e: Exception) {
+                throw e
+            }
+        }
+        throw lastException ?: Exception("Failed to contact Gemini API")
+    }
+
+    fun getEffectiveGeminiApiKey(): String {
+        val userKey = _userGeminiApiKey.value.trim()
+        if (userKey.isNotBlank()) return userKey
+        return try {
+            com.example.BuildConfig.GEMINI_API_KEY
+        } catch (e: Throwable) {
+            ""
+        }
+    }
+
+    private fun formatGeminiErrorMessage(e: Throwable): String {
+        return when (e) {
+            is HttpException -> {
+                val code = e.code()
+                val errBody = try { e.response()?.errorBody()?.string() } catch (_: Exception) { null }
+                when (code) {
+                    400 -> "Invalid request or API key (HTTP 400). Please verify your Gemini API key in Settings."
+                    403 -> "Access denied (HTTP 403). Ensure Generative Language API is enabled for your Google Cloud / AI Studio project."
+                    404 -> "Model endpoint not found (HTTP 404)."
+                    429 -> "Rate limit reached (HTTP 429). Google's API quota was temporarily exceeded. Please try again in a moment."
+                    503 -> "Google Gemini server is currently experiencing temporary high demand (HTTP 503). This is on Google's servers. Please tap again in a moment."
+                    else -> "Gemini API error (HTTP $code)${if (!errBody.isNullOrBlank()) ": ${errBody.take(120)}" else ""}."
+                }
+            }
+            is java.net.UnknownHostException -> "Unable to reach Gemini API. Please check your internet connection."
+            is java.net.SocketTimeoutException -> "Gemini request timed out. Please try again."
+            else -> e.localizedMessage ?: e.message ?: "Connection error. Please check network."
+        }
+    }
+
+    // --- AI Goal Planning Engine ---
+    fun planGoalWithAI(
+        title: String,
+        description: String?,
+        type: String = "LONG_TERM",
+        category: String = "Others",
+        targetDate: String? = null,
+        existingGoalId: Int? = null,
+        color: String = "#d0bcff",
+        onSuccess: (goalId: Int) -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        val user = currentUser.value ?: return
+        if (title.isBlank()) {
+            showToast("Please enter a goal title first")
+            onError("Please enter a goal title first")
+            return
+        }
+
+        viewModelScope.launch {
+            _aiGoalPlanState.value = AiPlanState.Loading
+            try {
+                val apiKey = getEffectiveGeminiApiKey()
+                if (apiKey.isBlank()) {
+                    val msg = "Please enter your Gemini API Key in Settings or Analytics to enable AI Planning."
+                    _aiGoalPlanState.value = AiPlanState.Error(msg)
+                    onError(msg)
+                    return@launch
+                }
+
+                val targetLang = _userAiLanguage.value.ifBlank { "English" }
+                val targetMode = _userAiMode.value.ifBlank { "Detailed" }
+
+                val styleInstruction = if (targetMode == "Compact") {
+                    """
+                    WRITING STYLE (COMPACT / SUMMARIZED):
+                    - Keep all text concise, punchy, and short.
+                    - Titles: crisp, direct, and actionable (2 to 6 words).
+                    - Descriptions: 1 brief sentence or practical tip (or null/empty if self-explanatory).
+                    """.trimIndent()
+                } else {
+                    """
+                    WRITING STYLE (ACTIONABLE & HELPFUL):
+                    - Provide clear, actionable, high-utility titles and helpful tips in descriptions.
+                    - Keep explanations practical and focused on real-world execution.
+                    """.trimIndent()
+                }
+
+                val prompt = """
+                    You are a hyper-intelligent, pragmatic cognitive planning assistant.
+                    Your job is to break down a goal into an accurate, realistic, and appropriately sized action plan.
+
+                    Goal Title: $title
+                    ${if (!description.isNullOrBlank()) "Goal Description: $description" else ""}
+                    ${if (!category.isNullOrBlank()) "Category: $category" else ""}
+                    ${if (!targetDate.isNullOrBlank()) "Target Date: $targetDate" else ""}
+
+                    CRITICAL ADAPTIVE SCOPE RULES (DO NOT OVER-ENGINEER):
+                    1. FIRST, analyze the actual complexity and scale of the goal:
+                       - SIMPLE CHORE / ERRAND / SINGLE-DAY TASK (e.g. "وسایل پاستا بخرم", "خرید از سوپرمارکت", "Clean my desk", "Call the doctor", "Pay electric bill", "Fix bike tire"):
+                         -> Create EXACTLY 1 Milestone with only 1 to 3 direct, practical Steps (e.g. Step 1: "تهیه لیست اقلام لازم", Step 2: "خرید از فروشگاه").
+                         -> NEVER create artificial phases, research phases, or redundant bureaucracy for simple tasks!
+                       - SHORT / SMALL PROJECT (e.g. "Prepare slide deck for meeting", "Cook a 3-course dinner", "Setup dev environment"):
+                         -> Create 1 to 2 Milestones, each with 2 to 3 concise Steps.
+                       - MEDIUM PROJECT (e.g. "Learn SQL fundamentals", "Renovate home office", "Write 2000-word article"):
+                         -> Create 2 to 3 Milestones, each with 2 to 4 Steps.
+                       - LARGE / MULTI-MONTH GOAL (e.g. "Launch a SaaS product", "Train for a full marathon", "Pass CFA exam"):
+                         -> Create 3 to 4 sequential Milestones, each with 3 to 5 Steps.
+
+                    2. REALISM & ACTIONABILITY:
+                       - Only include steps that are genuinely required to achieve the goal.
+                       - Eliminate all filler steps, fluff, and unnecessary overhead.
+
+                    3. LANGUAGE REQUIREMENT:
+                       - You MUST write the entire JSON response (all milestone titles, descriptions, step titles, step descriptions) in the same language as the goal title (or $targetLang). If Persian (Farsi), write natural, fluent Persian.
+
+                    $styleInstruction
+
+                    Output ONLY a valid JSON object matching this exact schema (no markdown, no other text):
+                    {
+                      "milestones": [
+                        {
+                          "title": "Milestone Title",
+                          "description": "Brief milestone context or outcome",
+                          "steps": [
+                            {
+                              "title": "Actionable Step 1",
+                              "description": "Short tip or detail"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                """.trimIndent()
+
+                val request = GeminiRequest(
+                    contents = listOf(GeminiContent(parts = listOf(GeminiPart(text = prompt))))
+                )
+
+                val response = callGeminiWithFallback(apiKey, request)
+                val responseText = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
+
+                if (responseText.isNullOrBlank()) {
+                    val msg = "Empty response received from AI. Check network connection."
+                    _aiGoalPlanState.value = AiPlanState.Error(msg)
+                    onError(msg)
+                    return@launch
+                }
+
+                val cleanJson = responseText.substringAfter("{").substringBeforeLast("}").let { "{$it}" }
+                val jsonObj = org.json.JSONObject(cleanJson)
+                val milestonesArr = jsonObj.optJSONArray("milestones") ?: org.json.JSONArray()
+
+                if (milestonesArr.length() == 0) {
+                    val msg = "Could not parse milestones from AI response."
+                    _aiGoalPlanState.value = AiPlanState.Error(msg)
+                    onError(msg)
+                    return@launch
+                }
+
+                // Determine or create Goal
+                val targetGoalId: Int = if (existingGoalId != null) {
+                    existingGoalId
+                } else {
+                    val newGoal = Goal(
+                        userId = user.id,
+                        title = title.trim(),
+                        description = description?.takeIf { it.isNotBlank() },
+                        type = type,
+                        category = if (category.isBlank()) "Others" else category,
+                        targetDate = targetDate?.takeIf { it.isNotBlank() },
+                        color = color,
+                        createdAt = getTodayISO()
+                    )
+                    repository.insertGoal(newGoal).toInt()
+                }
+
+                val existingMilestones = repository.getMilestonesList(targetGoalId)
+                val existingRootCount = existingMilestones.count { it.parentId == null }
+
+                var totalMilestonesAdded = 0
+                var totalStepsAdded = 0
+                var prevMilestoneId: Int? = if (existingMilestones.any { it.parentId == null }) {
+                    existingMilestones.filter { it.parentId == null }.maxByOrNull { it.orderIndex }?.id
+                } else null
+
+                for (i in 0 until milestonesArr.length()) {
+                    val mObj = milestonesArr.getJSONObject(i)
+                    val mTitle = mObj.optString("title", "Milestone ${existingRootCount + i + 1}")
+                    val mDesc = mObj.optString("description", "").ifBlank { null }
+                    val isFirstInSeries = (existingRootCount == 0 && i == 0)
+                    val milestoneStatus = if (isFirstInSeries) "IN_PROGRESS" else "NOT_STARTED"
+
+                    val parentMilestone = GoalMilestone(
+                        goalId = targetGoalId,
+                        parentId = null,
+                        dependsOnMilestoneId = if (isFirstInSeries) null else prevMilestoneId,
+                        title = mTitle.trim(),
+                        description = mDesc,
+                        targetDate = targetDate,
+                        dueTime = null,
+                        completed = false,
+                        status = milestoneStatus,
+                        completedAt = null,
+                        dependencyType = "SEQUENTIAL",
+                        orderIndex = existingRootCount + i,
+                        createdAt = getTodayISO()
+                    )
+
+                    val parentMilestoneId = repository.insertMilestone(parentMilestone, user.id).toInt()
+                    prevMilestoneId = parentMilestoneId
+                    totalMilestonesAdded++
+
+                    val stepsArr = mObj.optJSONArray("steps") ?: org.json.JSONArray()
+                    for (j in 0 until stepsArr.length()) {
+                        val sObj = stepsArr.getJSONObject(j)
+                        val sTitle = sObj.optString("title", "Step ${j + 1}")
+                        val sDesc = sObj.optString("description", "").ifBlank { null }
+
+                        if (sTitle.isNotBlank()) {
+                            val stepMilestone = GoalMilestone(
+                                goalId = targetGoalId,
+                                parentId = parentMilestoneId,
+                                title = sTitle.trim(),
+                                description = sDesc,
+                                targetDate = targetDate,
+                                dueTime = null,
+                                completed = false,
+                                completedAt = null,
+                                dependencyType = "SEQUENTIAL",
+                                orderIndex = j,
+                                createdAt = getTodayISO()
+                            )
+                            repository.insertMilestone(stepMilestone, user.id)
+                            totalStepsAdded++
+                        }
+                    }
+                }
+
+                repository.recalculateGoalProgressAndSync(targetGoalId, user.id)
+                _aiGoalPlanState.value = AiPlanState.Success(title, totalMilestonesAdded, totalStepsAdded)
+                showToast("✨ AI planned goal with $totalMilestonesAdded milestones & $totalStepsAdded steps!")
+                onSuccess(targetGoalId)
+            } catch (e: Exception) {
+                val errorMsg = formatGeminiErrorMessage(e)
+                _aiGoalPlanState.value = AiPlanState.Error(errorMsg)
+                onError(errorMsg)
+            }
+        }
+    }
+
+    fun clearAiPlanState() {
+        _aiGoalPlanState.value = AiPlanState.Idle
     }
 
     // --- Energy Actions ---
@@ -1060,82 +1460,113 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Helper Math Core Streak Algorithm ---
-    private fun calculateStreak(habit: Habit, logs: List<HabitLog>): StreakInfo {
+    // --- Helper Math Core Streak Algorithm with Day Off Support ---
+    private fun calculateStreak(habit: Habit, logs: List<HabitLog>, allDayOffs: List<HabitDayOff>): StreakInfo {
+        val habitDayOffDates = allDayOffs
+            .filter { it.habitId == null || it.habitId == habit.id }
+            .map { it.date }
+            .toSet()
+
         val sortedLogs = logs.sortedBy { it.date }
-        
+        val logMap = logs.associateBy { it.date }
+        val todayStr = getTodayISO()
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+
         var tempStreak = 0
         var maxStreak = 0
         var consecutiveMinimum = 0
         var consecutiveForgiven = 0
-        
         var fullCount = 0
         var minCount = 0
         var forgivenCount = 0
 
-        // Track streaks
-        for (log in sortedLogs) {
-            when (log.status) {
-                "FULL" -> {
-                    tempStreak++
-                    consecutiveForgiven = 0
-                    consecutiveMinimum = 0
-                    fullCount++
-                }
-                "MINIMUM" -> {
-                    consecutiveMinimum++
-                    if (consecutiveMinimum <= 2) {
-                        tempStreak++
-                    } else {
-                        tempStreak = 0
+        // If we have logs, walk through the date range from first log to today
+        if (sortedLogs.isNotEmpty()) {
+            val firstDateStr = sortedLogs.first().date
+            val firstCal = Calendar.getInstance()
+            try {
+                sdf.parse(firstDateStr)?.let { firstCal.time = it }
+            } catch (e: Exception) {}
+
+            val todayCal = Calendar.getInstance()
+            try {
+                sdf.parse(todayStr)?.let { todayCal.time = it }
+            } catch (e: Exception) {}
+
+            val walkCal = firstCal.clone() as Calendar
+            while (!walkCal.after(todayCal)) {
+                val dStr = sdf.format(walkCal.time)
+                val log = logMap[dStr]
+                val isDayOff = habitDayOffDates.contains(dStr)
+
+                if (log != null) {
+                    when (log.status) {
+                        "FULL" -> {
+                            tempStreak++
+                            consecutiveForgiven = 0
+                            consecutiveMinimum = 0
+                            fullCount++
+                        }
+                        "MINIMUM" -> {
+                            consecutiveMinimum++
+                            if (consecutiveMinimum <= 2) {
+                                tempStreak++
+                            } else {
+                                tempStreak = 0
+                            }
+                            consecutiveForgiven = 0
+                            minCount++
+                        }
+                        "FORGIVEN" -> {
+                            consecutiveForgiven++
+                            if (consecutiveForgiven <= 1) {
+                                tempStreak++
+                            } else {
+                                tempStreak = 0
+                            }
+                            consecutiveMinimum = 0
+                            forgivenCount++
+                        }
+                        else -> {
+                            tempStreak = 0
+                        }
                     }
-                    consecutiveForgiven = 0
-                    minCount++
-                }
-                "FORGIVEN" -> {
-                    consecutiveForgiven++
-                    if (consecutiveForgiven <= 1) {
-                        tempStreak++
-                    } else {
-                        tempStreak = 0
-                    }
+                } else if (isDayOff) {
+                    // Day off with no log: Keep tempStreak intact (not broken, not incremented)
+                } else if (dStr < todayStr) {
+                    // Normal past day missed: reset streak
+                    tempStreak = 0
                     consecutiveMinimum = 0
-                    forgivenCount++
+                    consecutiveForgiven = 0
                 }
+                maxStreak = maxOf(maxStreak, tempStreak)
+                walkCal.add(Calendar.DAY_OF_YEAR, 1)
             }
-            maxStreak = maxOf(maxStreak, tempStreak)
         }
 
-        // Current Streak calculation (must look backward from today/yesterday)
-        val todayStr = getTodayISO()
-        val logMap = logs.associateBy { it.date }
-        
+        // Current Streak calculation (looking backward from today/yesterday)
         var currentStreak = 0
         var curConsecMinimum = 0
         var curConsecForgiven = 0
-        
+
         val cal = Calendar.getInstance()
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        
-        // Start from yesterday or today
-        // If there's a log today, start today. Else check yesterday to see if streak is still alive.
+
+        // If logged today, start from today.
+        // If not logged today, start from yesterday (whether today is day-off or in-progress).
         val hasLogToday = logMap.containsKey(todayStr)
         if (!hasLogToday) {
             cal.add(Calendar.DAY_OF_YEAR, -1)
         }
-        
+
         var gapFound = false
         var iterations = 0
-        
+
         while (iterations < 365) {
             val dateToCheck = sdf.format(cal.time)
             val log = logMap[dateToCheck]
-            
-            if (log == null) {
-                // Gap in logging breaks the streak
-                gapFound = true
-                break
-            } else {
+            val isDayOff = habitDayOffDates.contains(dateToCheck)
+
+            if (log != null) {
                 when (log.status) {
                     "FULL" -> {
                         currentStreak++
@@ -1147,7 +1578,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         if (curConsecMinimum <= 2) {
                             currentStreak++
                         } else {
-                            break // Breaks current streak
+                            break
                         }
                         curConsecForgiven = 0
                     }
@@ -1156,12 +1587,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         if (curConsecForgiven <= 1) {
                             currentStreak++
                         } else {
-                            break // Breaks current streak
+                            break
                         }
                         curConsecMinimum = 0
                     }
                     else -> break
                 }
+            } else if (isDayOff) {
+                // Day off excused with no log! Streak not broken, just continue backward.
+            } else {
+                // Gap in logging on a non-excused day breaks the streak
+                gapFound = true
+                break
             }
             cal.add(Calendar.DAY_OF_YEAR, -1)
             iterations++
@@ -1172,7 +1609,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             habitName = habit.name,
             habitColor = habit.color,
             currentStreak = if (gapFound && currentStreak == 0) 0 else currentStreak,
-            maxStreak = maxStreak,
+            maxStreak = maxOf(maxStreak, currentStreak),
             totalLogs = logs.size,
             fullCount = fullCount,
             minimumCount = minCount,
@@ -1191,6 +1628,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val sdfInput = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
             val date = sdfInput.parse(dateStr) ?: return dateStr
             val sdfOutput = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
+            sdfOutput.format(date)
+        } catch (e: Exception) {
+            dateStr
+        }
+    }
+
+    fun formatDateWithDay(dateStr: String): String {
+        return try {
+            val sdfInput = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+            val date = sdfInput.parse(dateStr) ?: return dateStr
+            val sdfOutput = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.getDefault())
             sdfOutput.format(date)
         } catch (e: Exception) {
             dateStr
