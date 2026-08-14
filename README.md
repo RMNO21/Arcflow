@@ -1,4 +1,4 @@
-# 🚀 Co-Pilot - AI-Powered Personal Productivity & Habits Manager
+# 🚀 Arcflow - AI-Powered Personal Productivity & Habits Manager
 
 [![Android](https://img.shields.io/badge/Platform-Android-3DDC84.svg?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Language-Kotlin-7F52FF.svg?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
@@ -6,9 +6,9 @@
 [![Material Design 3](https://img.shields.io/badge/Design-Material%203-757575.svg?style=for-the-badge&logo=materialdesign&logoColor=white)](https://m3.material.io/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge)](LICENSE)
 
-**Co-Pilot** is an offline-first, feature-rich Android productivity co-pilot built using modern **Jetpack Compose** and **Clean Architecture**. It seamlessly combines **Task Management**, **Habit & Streak Tracking**, **Goal Progression**, and **Multi-Axis Category Analytics** with an optional **Google Gemini AI Assistant** to help you optimize every dimension of your life.
+**Arcflow** is an offline-first, feature-rich Android productivity Arcflow built using modern **Jetpack Compose** and **Clean Architecture**. It seamlessly combines **Task Management**, **Habit & Streak Tracking**, **Goal Progression**, and **Multi-Axis Category Analytics** with an optional **Google Gemini AI Assistant** to help you optimize every dimension of your life.
 
-🔗 **GitHub Repository**: [https://github.com/RMNO21/co-pilot](https://github.com/RMNO21/co-pilot)
+🔗 **GitHub Repository**: [https://github.com/RMNO21/Arcflow](https://github.com/RMNO21/Arcflow)
 
 ---
 
@@ -55,7 +55,7 @@
 ## 📁 Project Structure
 
 ```
-co-pilot/
+Arcflow/
 ├── app/
 │   ├── src/main/
 │   │   ├── java/com/example/
@@ -92,13 +92,13 @@ co-pilot/
 
 1. **Clone the repository**:
    ```bash
-   git clone https://github.com/RMNO21/co-pilot.git
-   cd co-pilot
+   git clone https://github.com/RMNO21/Arcflow.git
+   cd Arcflow
    ```
 
 2. **Open in Android Studio**:
    * Launch Android Studio and select **Open**.
-   * Navigate to the cloned `co-pilot` folder and open it.
+   * Navigate to the cloned `Arcflow` folder and open it.
 
 3. **Sync & Run**:
    * Allow Gradle to download dependencies and sync the project.
