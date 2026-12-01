@@ -19,9 +19,12 @@
   <img src="assets/ui_preview.png" alt="Arcflow Material 3 UI Preview" width="95%" />
 </p>
 
-<p align="center">
-  <img src="assets/architecture.svg" alt="Arcflow Clean Architecture" width="92%" />
-</p>
+```mermaid
+flowchart LR
+    A[Jetpack Compose UI<br/>Material 3 + ShamsiCal] --> B[MVVM ViewModel<br/>StateFlow + Coroutines]
+    B --> C[Room + Repository<br/>100% Offline Persistence]
+    B -.-> D[Gemini Copilot<br/>Optional AI Insights]
+```
 
 ---
 
