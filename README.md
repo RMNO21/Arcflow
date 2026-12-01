@@ -12,6 +12,19 @@
 
 ---
 
+
+## 📸 App Preview & Architecture
+
+<p align="center">
+  <img src="assets/ui_preview.png" alt="Arcflow Material 3 UI Preview" width="95%" />
+</p>
+
+<p align="center">
+  <img src="assets/architecture.svg" alt="Arcflow Clean Architecture" width="92%" />
+</p>
+
+---
+
 ## ✨ Key Features
 
 ### 📋 Task Management & Active Timers
